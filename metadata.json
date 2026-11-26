@@ -1,0 +1,6 @@
+{
+  "name": "Dhaka Art Nook",
+  "description": "Resin, Gypsum, Candle, Soap making, Block Print, Colors, Brushes, Canvas & all Art & Craft supplies in one place in Bangladesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

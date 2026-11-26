@@ -1,0 +1,237 @@
+import { useState } from 'react';
+import { CheckCircle2, Instagram, MapPin, Phone, Send } from 'lucide-react';
+import type { StorefrontSettings } from '../types';
+import { submitContactMessage } from '../services/storeService';
+
+interface ContactPageProps {
+  settings: StorefrontSettings;
+}
+
+export function ContactPage({ settings }: ContactPageProps) {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (name.trim().length < 2) {
+      setErrorMsg('Please enter your name.');
+      return;
+    }
+    if (phone.trim().length < 6) {
+      setErrorMsg('Please enter your phone number.');
+      return;
+    }
+    if (message.trim().length < 5) {
+      setErrorMsg('Please write your message (at least 5 characters).');
+      return;
+    }
+
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      await submitContactMessage({ name, email, phone, subject, message });
+      setSent(true);
+      setName('');
+      setPhone('');
+      setEmail('');
+      setSubject('');
+      setMessage('');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to send message right now.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-10">
+      <div className="space-y-2">
+        <h1 className="font-display text-3xl font-extrabold text-[#0F172A]">
+          Contact Us
+        </h1>
+        <p className="text-sm sm:text-base text-[#64748B]">
+          Questions about wholesale craft orders, resin ratios, or delivery
+          status? Reach out anytime.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Store Contact Details */}
+        <div className="lg:col-span-5 space-y-4 bg-[#F8FAFC] border border-slate-200 rounded-2xl p-6">
+          <h2 className="font-display font-bold text-lg text-[#0F172A]">
+            Dhaka Art Nook Storefront
+          </h2>
+
+          <div className="space-y-4 pt-2 text-sm">
+            <div className="flex items-start gap-3">
+              <MapPin className="w-5 h-5 text-[#00685B] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-[#0F172A]">Address</p>
+                <p className="text-[#64748B]">{settings.storeAddress}</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <Phone className="w-5 h-5 text-[#FF7A00] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-[#0F172A]">
+                  Phone &amp; WhatsApp
+                </p>
+                <p className="text-[#64748B] tabular-nums">
+                  {settings.storePhone}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <Instagram className="w-5 h-5 text-[#00685B] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-[#0F172A]">Instagram</p>
+                <a
+                  href={settings.instagramUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[#00685B] hover:underline break-all"
+                >
+                  instagram.com/dhaka_art_nook
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Contact Form saved to Firestore */}
+        <form
+          onSubmit={handleSubmit}
+          className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+        >
+          <h2 className="font-display font-bold text-lg text-[#0F172A]">
+            Send Us a Message
+          </h2>
+
+          {sent && (
+            <div className="p-4 bg-[#00685B]/10 border border-[#00685B]/25 rounded-xl flex items-center gap-2.5 text-sm font-medium text-[#00685B]">
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+              <span>
+                Message received! Our Dhaka Art Nook team will reply shortly.
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="contact-name"
+                className="block text-xs font-semibold text-[#0F172A] mb-1.5"
+              >
+                Your Name *
+              </label>
+              <input
+                id="contact-name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Full name"
+                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="contact-phone"
+                className="block text-xs font-semibold text-[#0F172A] mb-1.5"
+              >
+                Phone / WhatsApp *
+              </label>
+              <input
+                id="contact-phone"
+                type="tel"
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="01XXXXXXXXX"
+                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="contact-email"
+                className="block text-xs font-semibold text-[#0F172A] mb-1.5"
+              >
+                Email (Optional)
+              </label>
+              <input
+                id="contact-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="contact-subject"
+                className="block text-xs font-semibold text-[#0F172A] mb-1.5"
+              >
+                Subject (Optional)
+              </label>
+              <input
+                id="contact-subject"
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Bulk order / Product inquiry"
+                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="contact-message"
+              className="block text-xs font-semibold text-[#0F172A] mb-1.5"
+            >
+              Message *
+            </label>
+            <textarea
+              id="contact-message"
+              required
+              rows={4}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="How can we help with your craft project?"
+              className="w-full p-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+            />
+          </div>
+
+          {errorMsg && (
+            <p className="text-xs font-medium text-red-600">{errorMsg}</p>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="inline-flex items-center gap-2 px-6 h-11 bg-[#00685B] hover:bg-[#005248] text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+          >
+            <Send className="w-4 h-4" />
+            <span>{submitting ? 'Sending...' : 'Send Message'}</span>
+          </button>
+        </form>
+      </div>
+    </main>
+  );
+}
