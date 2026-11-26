@@ -2,6 +2,8 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
+  completeRedirectSignIn,
+  ensureAuthPersistence,
   signOutUser,
   testFirestoreConnection,
 } from './firebase';
@@ -114,6 +116,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   // Sync cart & guest orders to localStorage
   useEffect(() => {
@@ -153,8 +156,15 @@ export default function App() {
     };
   }, []);
 
-  // Auth Listener & Admin Role Resolution
+  // Auth Listener, Redirect Completion & Admin Role Resolution
   useEffect(() => {
+    void ensureAuthPersistence();
+    void completeRedirectSignIn().then((redirectUser) => {
+      if (redirectUser) {
+        const label = redirectUser.displayName || redirectUser.email || 'Account';
+        setAuthNotice(`Signed in with Google as ${label}.`);
+      }
+    });
     const unsub = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       if (user?.email) {
@@ -170,6 +180,12 @@ export default function App() {
     });
     return () => unsub();
   }, []);
+
+  useEffect(() => {
+    if (!authNotice) return;
+    const timer = window.setTimeout(() => setAuthNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [authNotice]);
 
   // Strict /admin route guard: redirect unauthorized users away from /admin
   useEffect(() => {
@@ -403,11 +419,25 @@ export default function App() {
           onOpenAuth={() => setAuthModalOpen(true)}
           onSignOut={() => {
             signOutUser();
+            setAuthNotice('You have signed out.');
             if (activeView === 'admin' || activeView === 'my-orders') {
               navigate('home');
             }
           }}
         />
+
+        {authNotice && (
+          <div className="bg-[#00685B]/10 border-b border-[#00685B]/20 px-4 py-2.5 text-center text-xs sm:text-sm font-medium text-[#00685B] flex items-center justify-center gap-3 no-print">
+            <span>{authNotice}</span>
+            <button
+              type="button"
+              onClick={() => setAuthNotice(null)}
+              className="text-[#00685B] hover:underline text-xs font-semibold"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <div className="flex-1">
           {activeView === 'home' && (
@@ -558,6 +588,20 @@ export default function App() {
         <AuthModal
           open={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
+          onAuthSuccess={(user, isNewAccount) => {
+            setCurrentUser(user);
+            if (user.email) {
+              void checkIsUserAdmin(user.email, user.emailVerified).then(
+                setIsAdmin
+              );
+            }
+            const displayLabel = user.displayName || user.email || 'Account';
+            setAuthNotice(
+              isNewAccount
+                ? `Welcome, ${displayLabel}! Your account is ready.`
+                : `Signed in as ${displayLabel}.`
+            );
+          }}
         />
       </div>
     </ErrorBoundary>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import {
   sendPasswordReset,
   signInWithEmail,
@@ -10,13 +11,42 @@ import {
 interface AuthModalProps {
   open: boolean;
   onClose: () => void;
+  onAuthSuccess?: (user: User, isNewAccount: boolean) => void;
 }
 
 type AuthMode = 'signin' | 'signup' | 'reset';
 
-function formatAuthError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err);
+function formatAuthError(
+  err: unknown,
+  context: 'google' | 'email' | 'reset'
+): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  const msg = `${code} ${err instanceof Error ? err.message : String(err)}`;
+
+  if (msg.includes('auth/unauthorized-domain')) {
+    const host =
+      typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Sign-in is not authorized for "${host}". Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, or sign in with Email & Password.`;
+  }
+  if (msg.includes('auth/popup-blocked')) {
+    return 'Browser pop-up was blocked. Please allow pop-ups for this site and click Continue with Google again (or use Email & Password below).';
+  }
+  if (
+    msg.includes('auth/popup-closed-by-user') ||
+    msg.includes('auth/cancelled-popup-request')
+  ) {
+    return 'Google sign-in window was closed before completing sign-in. Please try again.';
+  }
+  if (msg.includes('auth/account-exists-with-different-credential')) {
+    return 'An account already exists with this email using Email & Password. Please sign in with your password instead.';
+  }
   if (msg.includes('auth/operation-not-allowed')) {
+    if (context === 'google') {
+      return 'Google sign-in is currently disabled in Firebase Console (Authentication → Sign-in method → Google).';
+    }
     return 'Email/Password sign-in needs to be enabled in Firebase Console (Authentication → Sign-in method → Email/Password).';
   }
   if (
@@ -38,10 +68,16 @@ function formatAuthError(err: unknown): string {
   if (msg.includes('auth/too-many-requests')) {
     return 'Too many attempts. Please wait a moment and try again.';
   }
-  return msg;
+  if (msg.includes('auth/network-request-failed')) {
+    return 'Network error while connecting to authentication service. Please check your internet connection and try again.';
+  }
+  if (msg.includes('auth/web-storage-unsupported')) {
+    return 'Browser storage is restricted in this privacy mode. Please enable cookies/site storage or open in a standard browser tab.';
+  }
+  return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
 }
 
-export function AuthModal({ open, onClose }: AuthModalProps) {
+export function AuthModal({ open, onClose, onAuthSuccess }: AuthModalProps) {
   const [mode, setMode] = useState<AuthMode>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -52,7 +88,14 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setMode('signin');
+      setErrorMsg(null);
+      setSuccessMsg(null);
+      setPassword('');
+      setLoading(false);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -69,16 +112,18 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
   };
 
   const handleGoogle = async () => {
+    if (loading) return;
     setErrorMsg(null);
     setSuccessMsg(null);
     setLoading(true);
     try {
-      await signInWithGoogle();
-      onClose();
+      const cred = await signInWithGoogle();
+      if (cred?.user) {
+        onAuthSuccess?.(cred.user, false);
+        onClose();
+      }
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? formatAuthError(err) : 'Google sign-in was cancelled.'
-      );
+      setErrorMsg(formatAuthError(err, 'google'));
     } finally {
       setLoading(false);
     }
@@ -86,12 +131,31 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setErrorMsg(null);
     setSuccessMsg(null);
+
+    const cleanEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+
+    if (mode === 'signup') {
+      if (name.trim().length < 2) {
+        setErrorMsg('Please enter your full name (at least 2 characters).');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMsg('Please choose a password with at least 6 characters.');
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       if (mode === 'reset') {
-        await sendPasswordReset(email);
+        await sendPasswordReset(cleanEmail);
         setSuccessMsg(
           'Password reset email sent. Check your inbox to choose a new password.'
         );
@@ -99,17 +163,15 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
       }
 
       if (mode === 'signin') {
-        await signInWithEmail(email.trim(), password);
+        const cred = await signInWithEmail(cleanEmail, password);
+        onAuthSuccess?.(cred.user, false);
       } else {
-        if (name.trim().length < 2) {
-          setErrorMsg('Please enter your full name.');
-          return;
-        }
-        await signUpWithEmail(name, email.trim(), password);
+        const cred = await signUpWithEmail(name, cleanEmail, password);
+        onAuthSuccess?.(cred.user, true);
       }
       onClose();
     } catch (err) {
-      setErrorMsg(formatAuthError(err));
+      setErrorMsg(formatAuthError(err, mode === 'reset' ? 'reset' : 'email'));
     } finally {
       setLoading(false);
     }
@@ -298,15 +360,21 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
           )}
 
           {errorMsg && (
-            <p className="text-xs text-red-600 font-medium break-words">
+            <div
+              role="alert"
+              className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-medium break-words"
+            >
               {errorMsg}
-            </p>
+            </div>
           )}
 
           {successMsg && (
-            <p className="text-xs text-[#00685B] font-medium break-words">
+            <div
+              role="status"
+              className="p-3 bg-[#00685B]/10 border border-[#00685B]/20 rounded-lg text-xs text-[#00685B] font-medium break-words"
+            >
               {successMsg}
-            </p>
+            </div>
           )}
 
           <button

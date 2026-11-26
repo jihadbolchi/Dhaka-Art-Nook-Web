@@ -140,11 +140,17 @@ export function Header({
           <button
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
-            className="w-10 h-10 rounded-lg flex items-center justify-center text-[#0F172A] hover:bg-[#F8FAFC] transition-colors"
+            className="relative w-10 h-10 rounded-lg flex items-center justify-center text-[#0F172A] hover:bg-[#F8FAFC] transition-colors"
             aria-label="Open navigation menu"
             aria-expanded={menuOpen}
           >
             {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {currentUser && !menuOpen && (
+              <span
+                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#00685B] ring-2 ring-white"
+                aria-hidden="true"
+              />
+            )}
           </button>
         </div>
       </div>
