@@ -138,8 +138,22 @@ export async function validatePromoCode(codeInput: string): Promise<Coupon | nul
     if (snap.exists()) {
       return snap.data() as Coupon;
     }
-  } catch {
-    // Fall back to local seed coupons if collection isn't seeded yet
+    const settingsSnap = await getDoc(doc(db, 'settings', 'storefront')).catch(() => null);
+    if (settingsSnap && settingsSnap.exists()) {
+      return null;
+    }
+  } catch (err) {
+    const codeStr =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (codeStr.includes('permission-denied')) {
+      return null;
+    }
+    const settingsSnap = await getDoc(doc(db, 'settings', 'storefront')).catch(() => null);
+    if (settingsSnap && settingsSnap.exists()) {
+      return null;
+    }
   }
   return INITIAL_COUPONS.find((c) => c.code === code && c.active) ?? null;
 }
@@ -221,12 +235,42 @@ export async function placeCustomerOrder(params: {
     new Set(params.items.map((i) => i.productId))
   );
 
-  // Fetch authoritative storefront settings, live coupon, and live product docs before committing
-  const [liveSettings, liveCoupon, existingSnaps] = await Promise.all([
+  // Fetch authoritative storefront settings, payment method, live coupon, and live product docs before committing
+  let paymentMethodDenied = false;
+  const [liveSettings, livePaymentSnap, liveCoupon, existingSnaps] = await Promise.all([
     fetchStorefrontSettings(),
+    getDoc(doc(db, 'paymentMethods', params.paymentMethod.id)).catch((err) => {
+      const codeStr =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (codeStr.includes('permission-denied')) {
+        paymentMethodDenied = true;
+      }
+      return null;
+    }),
     params.couponCode ? validatePromoCode(params.couponCode) : Promise.resolve(null),
     Promise.all(affectedProductIds.map((pid) => getDoc(doc(db, 'products', pid)))),
   ]);
+
+  if (paymentMethodDenied) {
+    throw new Error(`Payment method "${params.paymentMethod.name}" is currently unavailable.`);
+  }
+
+  const authoritativePaymentMethod =
+    livePaymentSnap && livePaymentSnap.exists()
+      ? (livePaymentSnap.data() as PaymentMethod)
+      : params.paymentMethod;
+
+  if (authoritativePaymentMethod.requiresTrxId) {
+    const senderDigits = normalizePhone(params.senderNumber || '');
+    const cleanTrx = (params.trxId || '').trim();
+    if (senderDigits.length < 10 || cleanTrx.length < 4) {
+      throw new Error(
+        `Please enter your ${authoritativePaymentMethod.name} sender number and Transaction ID (TrxID).`
+      );
+    }
+  }
 
   const liveFirestoreProducts = new Map<string, Product>();
   existingSnaps.forEach((snap) => {
@@ -250,7 +294,14 @@ export async function placeCustomerOrder(params: {
     deliveryZone: params.deliveryZone,
     settings: liveSettings,
     coupon: liveCoupon,
-    paymentMethod: params.paymentMethod,
+    paymentMethod: authoritativePaymentMethod,
+  });
+
+  // Guard against legacy product documents whose top-level stock is 0 despite variant stock
+  liveFirestoreProducts.forEach((liveProduct) => {
+    if (liveProduct.stock <= 0) {
+      throw new Error(`"${liveProduct.title}" is currently out of stock.`);
+    }
   });
 
   const orderItems: OrderItem[] = authoritative.resolvedItems.map((item) => ({
@@ -264,9 +315,17 @@ export async function placeCustomerOrder(params: {
     lineTotal: item.unitPrice * item.quantity,
   }));
 
-  const paymentStatus: PaymentStatus = params.paymentMethod.requiresTrxId
+  const paymentStatus: PaymentStatus = authoritativePaymentMethod.requiresTrxId
     ? 'Pending Verification'
     : 'COD';
+
+  const cleanEmail = params.customerEmail?.trim().slice(0, 128) || null;
+  const cleanSender = authoritativePaymentMethod.requiresTrxId
+    ? normalizePhone(params.senderNumber || '').slice(0, 40)
+    : '';
+  const cleanTrxId = authoritativePaymentMethod.requiresTrxId
+    ? (params.trxId || '').trim().slice(0, 64)
+    : '';
 
   const orderPayload: Record<string, unknown> = {
     id: orderId,
@@ -274,7 +333,7 @@ export async function placeCustomerOrder(params: {
     userId: params.userId ?? null,
     customerName: params.customerName.trim().slice(0, 100),
     customerPhone: normalizedPhone,
-    customerEmail: params.customerEmail?.trim() || null,
+    customerEmail: cleanEmail,
     deliveryZone: params.deliveryZone,
     deliveryAddress: params.deliveryAddress.trim().slice(0, 400),
     orderNote: params.orderNote?.trim().slice(0, 400) || '',
@@ -284,12 +343,10 @@ export async function placeCustomerOrder(params: {
     couponCode: authoritative.couponCode,
     deliveryCharge: authoritative.deliveryCharge,
     total: authoritative.total,
-    paymentMethodId: params.paymentMethod.id,
-    paymentMethodName: params.paymentMethod.name,
-    senderNumber: params.paymentMethod.requiresTrxId
-      ? normalizePhone(params.senderNumber || '')
-      : '',
-    trxId: params.paymentMethod.requiresTrxId ? (params.trxId || '').trim() : '',
+    paymentMethodId: authoritativePaymentMethod.id.slice(0, 64),
+    paymentMethodName: authoritativePaymentMethod.name.slice(0, 64),
+    senderNumber: cleanSender,
+    trxId: cleanTrxId,
     paymentStatus,
     status: 'Pending Approval' as OrderStatus,
     createdAt: serverTimestamp(),
@@ -309,7 +366,7 @@ export async function placeCustomerOrder(params: {
     couponCode: authoritative.couponCode,
     deliveryCharge: authoritative.deliveryCharge,
     total: authoritative.total,
-    paymentMethodName: params.paymentMethod.name,
+    paymentMethodName: orderPayload.paymentMethodName,
     paymentStatus,
     status: 'Pending Approval' as OrderStatus,
     createdAt: serverTimestamp(),
@@ -584,6 +641,22 @@ export async function saveProductAdmin(
   product: Product,
   isNew: boolean
 ): Promise<void> {
+  const cleanVariants = (product.variants || []).map((v) => ({
+    id: v.id,
+    label: v.label.trim(),
+    regularPrice: Math.max(0, Number(v.regularPrice) || 0),
+    offerPrice:
+      v.offerPrice !== null && v.offerPrice !== undefined && v.offerPrice !== 0
+        ? Math.max(0, Number(v.offerPrice))
+        : null,
+    stock: Math.max(0, Math.round(Number(v.stock) || 0)),
+  }));
+
+  const syncedStock =
+    cleanVariants.length > 0
+      ? cleanVariants.reduce((sum, v) => sum + v.stock, 0)
+      : Math.max(0, Math.round(Number(product.stock) || 0));
+
   const cleanProduct = {
     id: product.id,
     title: product.title.trim(),
@@ -592,28 +665,19 @@ export async function saveProductAdmin(
     categoryName: product.categoryName,
     description: product.description.trim(),
     images: product.images.map((u) => safeImageUrl(u)).filter(Boolean),
-    regularPrice: Number(product.regularPrice) || 0,
+    regularPrice: Math.max(0, Number(product.regularPrice) || 0),
     offerPrice:
       product.offerPrice !== null &&
       product.offerPrice !== undefined &&
       product.offerPrice !== 0
-        ? Number(product.offerPrice)
+        ? Math.max(0, Number(product.offerPrice))
         : null,
-    stock: Math.max(0, Math.round(Number(product.stock) || 0)),
+    stock: syncedStock,
     featured: Boolean(product.featured),
     bestSeller: Boolean(product.bestSeller),
     isDeal: Boolean(product.isDeal),
     active: Boolean(product.active),
-    variants: (product.variants || []).map((v) => ({
-      id: v.id,
-      label: v.label.trim(),
-      regularPrice: Number(v.regularPrice) || 0,
-      offerPrice:
-        v.offerPrice !== null && v.offerPrice !== undefined && v.offerPrice !== 0
-          ? Number(v.offerPrice)
-          : null,
-      stock: Math.max(0, Math.round(Number(v.stock) || 0)),
-    })),
+    variants: cleanVariants,
   };
 
   try {

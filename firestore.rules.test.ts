@@ -87,4 +87,22 @@ test('firestore.rules exists and enforces global default deny and required colle
     content.includes("affectedKeys().hasOnly(['status', 'paymentStatus', 'adminNote', 'updatedAt'])"),
     'Admin order updates must be restricted to status/payment/note/updatedAt'
   );
+
+  // Guest & Authenticated order creation checks
+  assert.ok(
+    content.includes("((!('userId' in incoming()) || incoming().userId == null) || (isSignedIn() && incoming().userId == request.auth.uid))"),
+    'Orders must allow guest (userId == null) and authenticated owner checkouts while blocking userId spoofing'
+  );
+  assert.ok(
+    content.includes('incoming().variants.size() == existing().variants.size()') &&
+      content.includes('incoming().variants[0].regularPrice == existing().variants[0].regularPrice') &&
+      content.includes('incoming().variants[0].stock <= existing().variants[0].stock'),
+    'Non-admin product checkout update must preserve variant array length, prices, and prevent variant stock inflation'
+  );
+  assert.ok(
+    content.includes("data.couponCode.matches('^[A-Z0-9_\\\\-]+$')") &&
+      content.includes('isValidId(data.paymentMethodId)'),
+    'Coupon codes and paymentMethodId in orders must be regex/path validated'
+  );
 });
+

@@ -324,3 +324,102 @@ test('resolveAuthoritativeOrder rejects inactive products, inactive payment meth
     })
   );
 });
+
+test('guest checkout resolves missing variantId to canonical variant so stock deduction decrements product.stock', () => {
+  const cod: PaymentMethod = {
+    id: 'cod',
+    name: 'Cash on Delivery',
+    type: 'cod',
+    accountType: 'None',
+    instructions: 'Pay courier',
+    requiresTrxId: false,
+    active: true,
+    sortOrder: 1,
+  };
+
+  // Simulates a stale cart item missing variantId on a variant-enabled product
+  const staleGuestCart: CartItem[] = [
+    {
+      key: 'resin-1:default',
+      productId: 'resin-1',
+      title: 'Crystal Clear Epoxy Resin',
+      image: '/img.jpg',
+      variantId: undefined,
+      unitPrice: 820,
+      regularPrice: 950,
+      quantity: 2,
+      maxStock: 15,
+    },
+  ];
+
+  const resolved = resolveAuthoritativeOrder({
+    items: staleGuestCart,
+    catalogProducts: [sampleProduct],
+    deliveryZone: 'inside_dhaka',
+    settings: { deliveryChargeInsideDhaka: 80, deliveryChargeOutsideDhaka: 130 },
+    coupon: null,
+    paymentMethod: cod,
+  });
+
+  assert.equal(resolved.resolvedItems[0].variantId, 'v1');
+  assert.equal(resolved.resolvedItems[0].variantLabel, '300g Kit');
+  assert.equal(resolved.resolvedItems[0].unitPrice, 480);
+  assert.equal(resolved.resolvedItems[0].key, 'resin-1:v1');
+
+  const deducted = deductStockFromProduct(
+    sampleProduct,
+    resolved.resolvedItems.map((i) => ({ variantId: i.variantId, quantity: i.quantity }))
+  );
+  assert.equal(deducted.variants[0].stock, 3);
+  assert.equal(deducted.stock, 13);
+  assert.ok(deducted.stock < sampleProduct.stock);
+});
+
+test('resolveAuthoritativeOrder rejects explicit removed variantId and deductStockFromProduct handles drifted legacy stock', () => {
+  const cod: PaymentMethod = {
+    id: 'cod',
+    name: 'Cash on Delivery',
+    type: 'cod',
+    accountType: 'None',
+    instructions: 'Pay courier',
+    requiresTrxId: false,
+    active: true,
+    sortOrder: 1,
+  };
+
+  assert.throws(
+    () =>
+      resolveAuthoritativeOrder({
+        items: [
+          {
+            key: 'resin-1:deleted-var',
+            productId: 'resin-1',
+            title: 'Crystal Clear Epoxy Resin',
+            image: '/img.jpg',
+            variantId: 'deleted-var',
+            unitPrice: 480,
+            regularPrice: 550,
+            quantity: 1,
+            maxStock: 5,
+          },
+        ],
+        catalogProducts: [sampleProduct],
+        deliveryZone: 'inside_dhaka',
+        settings: { deliveryChargeInsideDhaka: 80, deliveryChargeOutsideDhaka: 130 },
+        coupon: null,
+        paymentMethod: cod,
+      }),
+    /no longer available/
+  );
+
+  // Legacy drifted product where top-level stock (10) < sum(variants.stock) (15)
+  const driftedProduct: Product = {
+    ...sampleProduct,
+    stock: 10,
+  };
+  const updated = deductStockFromProduct(driftedProduct, [{ variantId: 'v1', quantity: 1 }]);
+  assert.equal(updated.variants[0].stock, 4);
+  assert.equal(updated.stock, 9);
+  assert.ok(updated.stock < driftedProduct.stock);
+});
+

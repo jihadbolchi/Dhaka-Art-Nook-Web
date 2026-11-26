@@ -40,9 +40,12 @@ export function ProductDetailPage({
   onBuyNow,
   onOpenAuth,
 }: ProductDetailPageProps) {
+  const getDefaultVariantId = (prod: Product) =>
+    (prod.variants.find((v) => v.stock > 0) ?? prod.variants[0])?.id;
+
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>(
-    product.variants[0]?.id
+    () => getDefaultVariantId(product)
   );
   const [quantity, setQuantity] = useState(1);
 
@@ -56,7 +59,7 @@ export function ProductDetailPage({
 
   useEffect(() => {
     setSelectedImageIdx(0);
-    setSelectedVariantId(product.variants[0]?.id);
+    setSelectedVariantId(getDefaultVariantId(product));
     setQuantity(1);
 
     let active = true;

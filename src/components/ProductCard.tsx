@@ -19,7 +19,9 @@ export function ProductCard({
   onSelect,
   onQuickAdd,
 }: ProductCardProps) {
-  const pricing = getProductPricing(product);
+  const defaultVariant =
+    product.variants.find((v) => v.stock > 0) ?? product.variants[0];
+  const pricing = getProductPricing(product, defaultVariant?.id);
   const totalStock = getTotalProductStock(product);
   const isOutOfStock = totalStock <= 0;
   const discountPct = getDiscountPercent(

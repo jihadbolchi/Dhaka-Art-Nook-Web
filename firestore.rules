@@ -169,8 +169,8 @@ service cloud.firestore {
       data.deliveryCharge is number && data.deliveryCharge >= 0 &&
       data.total is number && data.total >= 0 &&
       data.total == data.subtotal - data.discountAmount + data.deliveryCharge &&
-      (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() <= 32)) &&
-      data.paymentMethodId is string && data.paymentMethodId.size() >= 1 && data.paymentMethodId.size() <= 64 &&
+      (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() >= 2 && data.couponCode.size() <= 32 && data.couponCode.matches('^[A-Z0-9_\\-]+$'))) &&
+      isValidId(data.paymentMethodId) && data.paymentMethodId.size() <= 64 &&
       data.paymentMethodName is string && data.paymentMethodName.size() >= 1 && data.paymentMethodName.size() <= 64 &&
       (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 40)) &&
       (!('trxId' in data) || (data.trxId is string && data.trxId.size() <= 64)) &&
@@ -203,7 +203,7 @@ service cloud.firestore {
       data.deliveryCharge is number && data.deliveryCharge >= 0 &&
       data.total is number && data.total >= 0 &&
       data.total == data.subtotal - data.discountAmount + data.deliveryCharge &&
-      (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() <= 32)) &&
+      (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() >= 2 && data.couponCode.size() <= 32 && data.couponCode.matches('^[A-Z0-9_\\-]+$'))) &&
       data.paymentMethodName is string && data.paymentMethodName.size() >= 1 && data.paymentMethodName.size() <= 64 &&
       (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 40)) &&
       (!('trxId' in data) || (data.trxId is string && data.trxId.size() <= 64)) &&
@@ -259,6 +259,18 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'lastOrderId', 'updatedAt']) &&
             incoming().stock >= 0 &&
             incoming().stock < existing().stock &&
+            incoming().variants.size() == existing().variants.size() &&
+            (
+              existing().variants.size() == 0 ||
+              (
+                incoming().variants[0].id == existing().variants[0].id &&
+                incoming().variants[0].label == existing().variants[0].label &&
+                incoming().variants[0].regularPrice == existing().variants[0].regularPrice &&
+                (!('offerPrice' in existing().variants[0]) ? !('offerPrice' in incoming().variants[0]) : ('offerPrice' in incoming().variants[0] && incoming().variants[0].offerPrice == existing().variants[0].offerPrice)) &&
+                incoming().variants[0].stock >= 0 &&
+                incoming().variants[0].stock <= existing().variants[0].stock
+              )
+            ) &&
             incoming().lastOrderId is string &&
             isValidId(incoming().lastOrderId) &&
             !exists(/databases/$(database)/documents/orders/$(incoming().lastOrderId)) &&

@@ -232,11 +232,14 @@ export default function App() {
     qty = 1,
     openDrawer = true
   ) => {
-    const chosenVariantId = variantId ?? product.variants[0]?.id;
+    const defaultVariant =
+      product.variants.find((v) => v.stock > 0) ?? product.variants[0];
+    const chosenVariantId = variantId ?? defaultVariant?.id;
     const pricing = getProductPricing(product, chosenVariantId);
     if (pricing.stock <= 0) return;
 
-    const key = `${product.id}:${chosenVariantId || 'default'}`;
+    const resolvedVariantId = pricing.variantId;
+    const key = `${product.id}:${resolvedVariantId || 'default'}`;
     setCart((prev) => {
       const existing = prev.find((i) => i.key === key);
       if (existing) {
@@ -252,7 +255,7 @@ export default function App() {
           productId: product.id,
           title: product.title,
           image: product.images[0] || '',
-          variantId: chosenVariantId,
+          variantId: resolvedVariantId,
           variantLabel: pricing.variantLabel,
           unitPrice: pricing.effectivePrice,
           regularPrice: pricing.regularPrice,

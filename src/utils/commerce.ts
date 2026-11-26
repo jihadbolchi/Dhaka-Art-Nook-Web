@@ -85,18 +85,26 @@ export function getProductPricing(
   offerPrice: number | null;
   effectivePrice: number;
   stock: number;
+  variantId?: string;
   variantLabel?: string;
+  variantFound: boolean;
 } {
   if (product.variants && product.variants.length > 0) {
-    const selected =
-      product.variants.find((v) => v.id === variantId) ?? product.variants[0];
+    const matched = variantId
+      ? product.variants.find((v) => v.id === variantId)
+      : undefined;
+    const defaultVariant =
+      product.variants.find((v) => v.stock > 0) ?? product.variants[0];
+    const selected = matched ?? defaultVariant;
     const effective = getEffectivePrice(selected.regularPrice, selected.offerPrice);
     return {
       regularPrice: selected.regularPrice,
       offerPrice: selected.offerPrice ?? null,
       effectivePrice: effective,
       stock: Math.max(0, selected.stock),
+      variantId: selected.id,
       variantLabel: selected.label,
+      variantFound: Boolean(matched),
     };
   }
   const effective = getEffectivePrice(product.regularPrice, product.offerPrice);
@@ -105,6 +113,8 @@ export function getProductPricing(
     offerPrice: product.offerPrice ?? null,
     effectivePrice: effective,
     stock: Math.max(0, product.stock),
+    variantId: undefined,
+    variantFound: true,
   };
 }
 
@@ -182,24 +192,43 @@ export function deductStockFromProduct(
   orderedItemsForProduct: { variantId?: string; quantity: number }[]
 ): Product {
   if (product.variants && product.variants.length > 0) {
+    const fallbackVariantId =
+      (product.variants.find((v) => v.stock > 0) ?? product.variants[0]).id;
+    let totalDeducted = 0;
+
     const nextVariants = product.variants.map((variant) => {
       const matchQty = orderedItemsForProduct
-        .filter((i) => i.variantId === variant.id)
-        .reduce((acc, i) => acc + i.quantity, 0);
+        .filter((i) => (i.variantId || fallbackVariantId) === variant.id)
+        .reduce((acc, i) => acc + Math.max(0, i.quantity), 0);
       if (matchQty <= 0) return variant;
+      const currentStock = Math.max(0, variant.stock);
+      const nextVariantStock = Math.max(0, currentStock - matchQty);
+      totalDeducted += currentStock - nextVariantStock;
       return {
         ...variant,
-        stock: Math.max(0, variant.stock - matchQty),
+        stock: nextVariantStock,
       };
     });
-    const nextTotalStock = nextVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0);
+
+    const variantTotal = nextVariants.reduce(
+      (sum, v) => sum + Math.max(0, v.stock),
+      0
+    );
+    const nextTotalStock =
+      totalDeducted > 0 && product.stock > 0
+        ? Math.min(variantTotal, Math.max(0, product.stock - totalDeducted))
+        : variantTotal;
+
     return {
       ...product,
       variants: nextVariants,
       stock: nextTotalStock,
     };
   }
-  const orderedQty = orderedItemsForProduct.reduce((acc, i) => acc + i.quantity, 0);
+  const orderedQty = orderedItemsForProduct.reduce(
+    (acc, i) => acc + Math.max(0, i.quantity),
+    0
+  );
   return {
     ...product,
     stock: Math.max(0, product.stock - orderedQty),
@@ -244,7 +273,14 @@ export function resolveAuthoritativeOrder(params: {
     }
 
     const pricing = getProductPricing(product, item.variantId);
-    const skuKey = `${product.id}:${item.variantId || 'default'}`;
+    if (item.variantId && product.variants.length > 0 && !pricing.variantFound) {
+      throw new Error(
+        `The selected option for "${product.title}" is no longer available. Please remove it from your cart and select an available option.`
+      );
+    }
+
+    const resolvedVariantId = pricing.variantId;
+    const skuKey = `${product.id}:${resolvedVariantId || 'default'}`;
     const cumulativeQty = (requestedTotals.get(skuKey) ?? 0) + item.quantity;
     requestedTotals.set(skuKey, cumulativeQty);
 
@@ -259,9 +295,11 @@ export function resolveAuthoritativeOrder(params: {
 
     return {
       ...item,
+      key: skuKey,
       title: product.title,
       image: product.images[0] || item.image,
-      variantLabel: pricing.variantLabel ?? item.variantLabel,
+      variantId: resolvedVariantId,
+      variantLabel: resolvedVariantId ? pricing.variantLabel : undefined,
       unitPrice: pricing.effectivePrice,
       regularPrice: pricing.regularPrice,
       maxStock: pricing.stock,

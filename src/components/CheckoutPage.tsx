@@ -155,11 +155,30 @@ export function CheckoutPage({
         trxId,
       });
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Could not place your order. Please try again.'
-      );
+      if (err instanceof Error) {
+        const trimmed = err.message.trim();
+        if (trimmed.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(trimmed) as { error?: unknown };
+            const inner = typeof parsed.error === 'string' ? parsed.error : '';
+            if (inner.toLowerCase().includes('permission') || inner.toLowerCase().includes('insufficient')) {
+              setErrorMsg(
+                'Unable to confirm your order right now due to a stock or validation mismatch. Please refresh the page and check your cart items.'
+              );
+            } else if (inner) {
+              setErrorMsg(inner);
+            } else {
+              setErrorMsg('Could not place your order. Please try again.');
+            }
+          } catch {
+            setErrorMsg(err.message);
+          }
+        } else {
+          setErrorMsg(err.message);
+        }
+      } else {
+        setErrorMsg('Could not place your order. Please try again.');
+      }
     } finally {
       setSubmitting(false);
     }
