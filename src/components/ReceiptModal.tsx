@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Download, Printer, X } from 'lucide-react';
 import type { Order, StorefrontSettings, TrackingRecord } from '../types';
 import { formatBDT } from '../utils/commerce';
@@ -24,6 +25,15 @@ export function ReceiptModal({
   settings,
   onClose,
 }: ReceiptModalProps) {
+  useEffect(() => {
+    if (!open || !order) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, order, onClose]);
+
   if (!open || !order) return null;
 
   const dateStr = order.createdAtMs
@@ -148,6 +158,9 @@ export function ReceiptModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Order Receipt ${order.trackingCode}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#F8FAFC] border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 no-print">

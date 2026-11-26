@@ -118,8 +118,11 @@ export function ProductDetailPage({
       setRatingInput(5);
       setReviewNotice('Thank you! Your review has been published.');
     } catch (err) {
+      const raw = err instanceof Error ? err.message : '';
       setReviewNotice(
-        err instanceof Error ? err.message : 'Unable to submit review right now.'
+        raw.toLowerCase().includes('permission') || raw.toLowerCase().includes('missing')
+          ? 'Reviews can be submitted once the store catalog is published to Firestore.'
+          : raw || 'Unable to submit review right now.'
       );
     } finally {
       setSubmittingReview(false);
@@ -147,6 +150,7 @@ export function ProductDetailPage({
               alt={product.title}
               className="w-full h-full object-cover"
               fallbackLabel={product.title}
+              priority
             />
           </div>
           {product.images.length > 1 && (
@@ -235,6 +239,7 @@ export function ProductDetailPage({
                     <button
                       key={variant.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => {
                         setSelectedVariantId(variant.id);
                         setQuantity(1);

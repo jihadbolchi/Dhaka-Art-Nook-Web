@@ -40,10 +40,13 @@ export function generateTrackingCode(randomFn: () => number = Math.random): stri
 export function safeImageUrl(url?: string | null): string {
   if (!url) return '';
   const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('//') || /[\s"'<>]/.test(trimmed.slice(0, 12))) {
+    return '';
+  }
   if (
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://') ||
-    trimmed.startsWith('/')
+    (trimmed.startsWith('/') && !trimmed.startsWith('//'))
   ) {
     return trimmed;
   }
@@ -200,6 +203,90 @@ export function deductStockFromProduct(
   return {
     ...product,
     stock: Math.max(0, product.stock - orderedQty),
+  };
+}
+
+export function resolveAuthoritativeOrder(params: {
+  items: CartItem[];
+  catalogProducts: Product[];
+  deliveryZone: DeliveryZone;
+  settings: Pick<
+    StorefrontSettings,
+    'deliveryChargeInsideDhaka' | 'deliveryChargeOutsideDhaka'
+  >;
+  coupon: Coupon | null;
+  paymentMethod: PaymentMethod;
+}): {
+  resolvedItems: CartItem[];
+  subtotal: number;
+  discountAmount: number;
+  couponCode: string | null;
+  deliveryCharge: number;
+  total: number;
+} {
+  if (params.items.length === 0 || params.items.length > 50) {
+    throw new Error('Your cart must contain between 1 and 50 items.');
+  }
+  if (!params.paymentMethod.active) {
+    throw new Error(`Payment method "${params.paymentMethod.name}" is currently unavailable.`);
+  }
+
+  const productMap = new Map(params.catalogProducts.map((p) => [p.id, p]));
+  const requestedTotals = new Map<string, number>();
+
+  const resolvedItems: CartItem[] = params.items.map((item) => {
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+      throw new Error(`Invalid quantity for "${item.title}".`);
+    }
+    const product = productMap.get(item.productId);
+    if (!product || !product.active) {
+      throw new Error(`"${item.title}" is no longer available.`);
+    }
+
+    const pricing = getProductPricing(product, item.variantId);
+    const skuKey = `${product.id}:${item.variantId || 'default'}`;
+    const cumulativeQty = (requestedTotals.get(skuKey) ?? 0) + item.quantity;
+    requestedTotals.set(skuKey, cumulativeQty);
+
+    if (pricing.stock < cumulativeQty) {
+      const label = pricing.variantLabel ? ` (${pricing.variantLabel})` : '';
+      throw new Error(
+        pricing.stock === 0
+          ? `"${product.title}"${label} is currently out of stock.`
+          : `Only ${pricing.stock} left in stock for "${product.title}"${label}.`
+      );
+    }
+
+    return {
+      ...item,
+      title: product.title,
+      image: product.images[0] || item.image,
+      variantLabel: pricing.variantLabel ?? item.variantLabel,
+      unitPrice: pricing.effectivePrice,
+      regularPrice: pricing.regularPrice,
+      maxStock: pricing.stock,
+    };
+  });
+
+  const summary = calculateOrderSummary(
+    resolvedItems,
+    params.deliveryZone,
+    params.settings,
+    params.coupon
+  );
+
+  const couponCode =
+    params.coupon && !summary.couponError && summary.discountAmount > 0
+      ? params.coupon.code
+      : null;
+
+  return {
+    resolvedItems,
+    subtotal: summary.subtotal,
+    discountAmount: summary.discountAmount,
+    couponCode,
+    deliveryCharge: summary.deliveryCharge,
+    total: summary.total,
   };
 }
 

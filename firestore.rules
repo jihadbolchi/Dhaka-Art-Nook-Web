@@ -53,7 +53,7 @@ service cloud.firestore {
         'id', 'title', 'slug', 'categoryId', 'categoryName', 'description',
         'images', 'regularPrice', 'offerPrice', 'stock', 'featured',
         'bestSeller', 'isDeal', 'active', 'variants', 'ratingAvg',
-        'ratingCount', 'createdAt', 'updatedAt'
+        'ratingCount', 'lastOrderId', 'createdAt', 'updatedAt'
       ]) &&
       data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
       data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
@@ -71,7 +71,8 @@ service cloud.firestore {
       data.active is bool &&
       data.variants is list && data.variants.size() <= 20 && (data.variants.size() == 0 || data.variants[0] is map) &&
       (!('ratingAvg' in data) || (data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5)) &&
-      (!('ratingCount' in data) || (data.ratingCount is number && data.ratingCount >= 0));
+      (!('ratingCount' in data) || (data.ratingCount is number && data.ratingCount >= 0)) &&
+      (!('lastOrderId' in data) || data.lastOrderId == null || isValidId(data.lastOrderId));
     }
 
     function isValidCategory(data) {
@@ -154,16 +155,20 @@ service cloud.firestore {
       data.trackingCode is string && data.trackingCode.matches('^DAN-[0-9]{5,8}$') &&
       (!('userId' in data) || data.userId == null || (data.userId is string && data.userId.size() <= 128)) &&
       data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
-      data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 24 &&
+      data.customerPhone is string && data.customerPhone.matches('^[0-9]{6,20}$') &&
       (!('customerEmail' in data) || data.customerEmail == null || (data.customerEmail is string && data.customerEmail.size() <= 128)) &&
       data.deliveryZone in ['inside_dhaka', 'outside_dhaka'] &&
       data.deliveryAddress is string && data.deliveryAddress.size() >= 5 && data.deliveryAddress.size() <= 400 &&
       (!('orderNote' in data) || (data.orderNote is string && data.orderNote.size() <= 400)) &&
       data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map &&
-      data.subtotal is number && data.subtotal >= 0 &&
-      data.discountAmount is number && data.discountAmount >= 0 &&
+      data.items[0].quantity is number && data.items[0].quantity >= 1 &&
+      data.items[0].unitPrice is number && data.items[0].unitPrice >= 0 &&
+      data.items[0].lineTotal == data.items[0].unitPrice * data.items[0].quantity &&
+      data.subtotal is number && data.subtotal > 0 &&
+      data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= data.subtotal &&
       data.deliveryCharge is number && data.deliveryCharge >= 0 &&
       data.total is number && data.total >= 0 &&
+      data.total == data.subtotal - data.discountAmount + data.deliveryCharge &&
       (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() <= 32)) &&
       data.paymentMethodId is string && data.paymentMethodId.size() >= 1 && data.paymentMethodId.size() <= 64 &&
       data.paymentMethodName is string && data.paymentMethodName.size() >= 1 && data.paymentMethodName.size() <= 64 &&
@@ -189,14 +194,15 @@ service cloud.firestore {
       data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
       data.trackingCode is string && data.trackingCode.matches('^DAN-[0-9]{5,8}$') &&
       data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
-      data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 24 &&
+      data.customerPhone is string && data.customerPhone.matches('^[0-9]{6,20}$') &&
       data.deliveryZone in ['inside_dhaka', 'outside_dhaka'] &&
       (!('deliveryAddress' in data) || (data.deliveryAddress is string && data.deliveryAddress.size() <= 400)) &&
       data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map &&
-      data.subtotal is number && data.subtotal >= 0 &&
-      data.discountAmount is number && data.discountAmount >= 0 &&
+      data.subtotal is number && data.subtotal > 0 &&
+      data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= data.subtotal &&
       data.deliveryCharge is number && data.deliveryCharge >= 0 &&
       data.total is number && data.total >= 0 &&
+      data.total == data.subtotal - data.discountAmount + data.deliveryCharge &&
       (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() <= 32)) &&
       data.paymentMethodName is string && data.paymentMethodName.size() >= 1 && data.paymentMethodName.size() <= 64 &&
       (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 40)) &&
@@ -249,9 +255,14 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() ||
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'updatedAt']) &&
+            existing().active == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'lastOrderId', 'updatedAt']) &&
             incoming().stock >= 0 &&
-            incoming().stock <= existing().stock
+            incoming().stock < existing().stock &&
+            incoming().lastOrderId is string &&
+            isValidId(incoming().lastOrderId) &&
+            !exists(/databases/$(database)/documents/orders/$(incoming().lastOrderId)) &&
+            existsAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId))
           )
         );
       allow delete: if isAdmin() && isValidId(productId);
@@ -296,8 +307,37 @@ service cloud.firestore {
         incoming().status == 'Pending Approval' &&
         incoming().paymentStatus in ['COD', 'Pending Verification'] &&
         ((!('userId' in incoming()) || incoming().userId == null) || (isSignedIn() && incoming().userId == request.auth.uid)) &&
+        (!exists(/databases/$(database)/documents/settings/storefront) || (
+          (incoming().deliveryZone == 'inside_dhaka' && incoming().deliveryCharge == get(/databases/$(database)/documents/settings/storefront).data.deliveryChargeInsideDhaka) ||
+          (incoming().deliveryZone == 'outside_dhaka' && incoming().deliveryCharge == get(/databases/$(database)/documents/settings/storefront).data.deliveryChargeOutsideDhaka)
+        )) &&
+        (!exists(/databases/$(database)/documents/paymentMethods/$(incoming().paymentMethodId)) || (
+          get(/databases/$(database)/documents/paymentMethods/$(incoming().paymentMethodId)).data.active == true &&
+          (
+            !get(/databases/$(database)/documents/paymentMethods/$(incoming().paymentMethodId)).data.requiresTrxId ||
+            (incoming().paymentStatus == 'Pending Verification' && 'senderNumber' in incoming() && incoming().senderNumber.size() >= 6 && 'trxId' in incoming() && incoming().trxId.size() >= 4)
+          )
+        )) &&
+        ((!('couponCode' in incoming()) || incoming().couponCode == null)
+          ? incoming().discountAmount == 0
+          : (
+              !exists(/databases/$(database)/documents/settings/storefront) ||
+              (
+                exists(/databases/$(database)/documents/coupons/$(incoming().couponCode)) &&
+                get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.active == true &&
+                incoming().subtotal >= get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.minOrderAmount &&
+                (
+                  (get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.discountType == 'fixed' &&
+                    incoming().discountAmount <= get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.value) ||
+                  (get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.discountType == 'percent' &&
+                    incoming().discountAmount <= (incoming().subtotal * get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.value) / 100 + 1)
+                )
+              )
+            )
+        ) &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/tracking/$(incoming().trackingCode + '_' + incoming().customerPhone));
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == existing().id &&
         incoming().trackingCode == existing().trackingCode &&
@@ -313,11 +353,17 @@ service cloud.firestore {
       allow create: if isValidId(trackingKey) &&
         trackingKey.matches('^DAN-[0-9]{5,8}_[0-9]{6,20}$') &&
         isValidTracking(incoming()) &&
+        trackingKey == incoming().trackingCode + '_' + incoming().customerPhone &&
+        !('deliveryAddress' in incoming()) &&
+        !('senderNumber' in incoming()) &&
+        !('trxId' in incoming()) &&
         incoming().status == 'Pending Approval' &&
         incoming().paymentStatus in ['COD', 'Pending Verification'] &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId));
+        getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.trackingCode == incoming().trackingCode &&
+        getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerPhone == incoming().customerPhone &&
+        getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.total == incoming().total;
       allow update: if isAdmin() && isValidId(trackingKey) && isValidTracking(incoming()) &&
         incoming().orderId == existing().orderId &&
         incoming().trackingCode == existing().trackingCode &&

@@ -5,6 +5,7 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   sendPasswordResetEmail,
   updateProfile,
   signOut as firebaseSignOut,
@@ -126,6 +127,11 @@ export async function signUpWithEmail(
   const cred = await createUserWithEmailAndPassword(auth, email, password);
   if (name.trim()) {
     await updateProfile(cred.user, { displayName: name.trim() });
+  }
+  try {
+    await sendEmailVerification(cred.user);
+  } catch {
+    // Non-blocking if email verification delivery is throttled
   }
   return cred;
 }

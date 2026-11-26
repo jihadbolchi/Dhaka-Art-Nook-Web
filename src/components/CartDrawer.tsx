@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import type { CartItem } from '../types';
 import { calculateCartSubtotal, formatBDT } from '../utils/commerce';
@@ -20,6 +21,15 @@ export function CartDrawer({
   onRemoveItem,
   onProceedToCheckout,
 }: CartDrawerProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const subtotal = calculateCartSubtotal(items);
@@ -30,6 +40,9 @@ export function CartDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="Shopping Cart"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-md bg-white h-full flex flex-col shadow-2xl">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">

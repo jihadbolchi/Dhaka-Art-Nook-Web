@@ -102,18 +102,21 @@ export function AdminDashboard({
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [orderFilter, setOrderFilter] = useState<string>('all');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const isMaster = isMasterAdminEmail(currentUser.email);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setLoading(true);
+      setActionError(null);
       try {
         await seedFirestoreIfEmpty();
         const [ordList, couponList, msgList, allPmList] = await Promise.all([
-          fetchAllOrdersAdmin().catch(() => []),
-          fetchCouponsAdmin().catch(() => []),
-          fetchContactMessagesAdmin().catch(() => []),
-          fetchPaymentMethods(true).catch(() => paymentMethods),
+          fetchAllOrdersAdmin(),
+          fetchCouponsAdmin(),
+          fetchContactMessagesAdmin(),
+          fetchPaymentMethods(true),
         ]);
         if (!active) return;
         setOrders(ordList);
@@ -122,8 +125,16 @@ export function AdminDashboard({
         onPaymentsChanged(allPmList);
 
         if (isMasterAdminEmail(currentUser.email)) {
-          const adminsList = await fetchAdminUsersMaster().catch(() => []);
+          const adminsList = await fetchAdminUsersMaster();
           if (active) setAdminUsers(adminsList);
+        }
+      } catch (err) {
+        if (active) {
+          setActionError(
+            err instanceof Error
+              ? err.message
+              : 'Some admin records could not be loaded from Firestore.'
+          );
         }
       } finally {
         if (active) setLoading(false);
@@ -150,12 +161,21 @@ export function AdminDashboard({
     status: OrderStatus,
     paymentStatus: PaymentStatus
   ) => {
-    await updateOrderAdmin(order, { status, paymentStatus });
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === order.id ? { ...o, status, paymentStatus } : o
-      )
-    );
+    setActionError(null);
+    try {
+      await updateOrderAdmin(order, { status, paymentStatus });
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id ? { ...o, status, paymentStatus } : o
+        )
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to update order status in Firestore.'
+      );
+    }
   };
 
   const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
@@ -166,7 +186,9 @@ export function AdminDashboard({
     { id: 'coupons', label: 'Coupons', icon: <Tag className="w-4 h-4" /> },
     { id: 'payments', label: 'Payments', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
-    { id: 'roles', label: 'Admins', icon: <Shield className="w-4 h-4" /> },
+    ...(isMaster
+      ? [{ id: 'roles' as const, label: 'Admins', icon: <Shield className="w-4 h-4" /> }]
+      : []),
   ];
 
   const filteredOrders =
@@ -215,6 +237,23 @@ export function AdminDashboard({
           );
         })}
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-3 text-xs font-medium text-red-700"
+        >
+          <span className="break-words">{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Dismiss error"
+            className="p-1 hover:bg-red-100 rounded"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -377,17 +416,26 @@ export function AdminDashboard({
                           onClick={async () => {
                             const nextStatus =
                               msg.status === 'Unread' ? 'Resolved' : 'Unread';
-                            await updateContactMessageStatusAdmin(
-                              msg.id,
-                              nextStatus
-                            );
-                            setMessages((prev) =>
-                              prev.map((m) =>
-                                m.id === msg.id
-                                  ? { ...m, status: nextStatus }
-                                  : m
-                              )
-                            );
+                            setActionError(null);
+                            try {
+                              await updateContactMessageStatusAdmin(
+                                msg.id,
+                                nextStatus
+                              );
+                              setMessages((prev) =>
+                                prev.map((m) =>
+                                  m.id === msg.id
+                                    ? { ...m, status: nextStatus }
+                                    : m
+                                )
+                              );
+                            } catch (err) {
+                              setActionError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Failed to update contact message status.'
+                              );
+                            }
                           }}
                           className={`px-3 py-1 rounded-md text-xs font-semibold shrink-0 ${
                             msg.status === 'Resolved'

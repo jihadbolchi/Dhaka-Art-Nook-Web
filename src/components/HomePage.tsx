@@ -89,6 +89,7 @@ export function HomePage({
                   alt={settings.heroHeadline}
                   className="w-full h-full object-cover"
                   fallbackLabel="Dhaka Art Nook Studio"
+                  priority
                 />
               </div>
             </div>

@@ -14,7 +14,7 @@ import type {
   PaymentMethod,
   StorefrontSettings,
 } from '../../types';
-import { formatBDT, isMasterAdminEmail, slugifyId } from '../../utils/commerce';
+import { formatBDT, isMasterAdminEmail, safeImageUrl, slugifyId } from '../../utils/commerce';
 import {
   addAdminUserMaster,
   deleteCategoryAdmin,
@@ -40,17 +40,24 @@ export function AdminCategoriesPanel({
   const [imageUrl, setImageUrl] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim().length < 2) return;
+    if (imageUrl.trim() && !safeImageUrl(imageUrl)) {
+      setErrorMsg('Image URL must start with https://, http://, or /.');
+      return;
+    }
     setSaving(true);
+    setErrorMsg(null);
     try {
       const existing = categories.find((c) => c.id === editingId);
       const nextCat: Category = {
         id: editingId || `cat-${slugifyId(name)}`,
         name: name.trim(),
-        imageUrl: imageUrl.trim(),
+        imageUrl: safeImageUrl(imageUrl),
         sortOrder: existing?.sortOrder ?? categories.length + 1,
         active: existing?.active ?? true,
       };
@@ -65,6 +72,10 @@ export function AdminCategoriesPanel({
       setName('');
       setImageUrl('');
       setEditingId(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to save category.'
+      );
     } finally {
       setSaving(false);
     }
@@ -73,12 +84,21 @@ export function AdminCategoriesPanel({
   const moveOrder = async (idx: number, dir: -1 | 1) => {
     const targetIdx = idx + dir;
     if (targetIdx < 0 || targetIdx >= categories.length) return;
+    const prevCategories = [...categories];
     const copy = [...categories];
     const [moved] = copy.splice(idx, 1);
     copy.splice(targetIdx, 0, moved);
     const reindexed = copy.map((c, i) => ({ ...c, sortOrder: i + 1 }));
+    setErrorMsg(null);
     onCategoriesChanged(reindexed);
-    await Promise.all(reindexed.map((c) => saveCategoryAdmin(c)));
+    try {
+      await Promise.all(reindexed.map((c) => saveCategoryAdmin(c)));
+    } catch (err) {
+      onCategoriesChanged(prevCategories);
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to reorder categories.'
+      );
+    }
   };
 
   return (
@@ -86,6 +106,12 @@ export function AdminCategoriesPanel({
       <h2 className="font-display font-bold text-xl text-[#0F172A]">
         Category Management
       </h2>
+
+      {errorMsg && (
+        <p role="alert" className="text-xs font-medium text-red-600">
+          {errorMsg}
+        </p>
+      )}
 
       <form
         onSubmit={handleSave}
@@ -207,19 +233,48 @@ export function AdminCategoriesPanel({
               >
                 Edit
               </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteCategoryAdmin(cat.id);
-                  onCategoriesChanged(
-                    categories.filter((c) => c.id !== cat.id)
-                  );
-                }}
-                aria-label={`Delete ${cat.name}`}
-                className="p-1.5 text-red-600 hover:bg-red-50 rounded"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              {confirmDeleteId === cat.id ? (
+                <div className="inline-flex items-center gap-1 ml-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setErrorMsg(null);
+                      try {
+                        await deleteCategoryAdmin(cat.id);
+                        onCategoriesChanged(
+                          categories.filter((c) => c.id !== cat.id)
+                        );
+                        setConfirmDeleteId(null);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to delete category.'
+                        );
+                      }
+                    }}
+                    className="px-2 py-1 text-[11px] font-semibold bg-red-600 text-white rounded"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(null)}
+                    className="px-2 py-1 text-[11px] font-semibold bg-slate-100 text-[#64748B] rounded"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(cat.id)}
+                  aria-label={`Delete ${cat.name}`}
+                  className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -244,11 +299,21 @@ export function AdminCouponsPanel({
   const [minOrderAmount, setMinOrderAmount] = useState(500);
   const [description, setDescription] = useState('');
   const [active, setActive] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDeleteCode, setConfirmDeleteCode] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-    if (cleanCode.length < 2) return;
+    if (cleanCode.length < 2) {
+      setErrorMsg('Promo code must be at least 2 alphanumeric characters.');
+      return;
+    }
+    if (discountType === 'percent' && Number(value) > 100) {
+      setErrorMsg('Percentage discount cannot exceed 100%.');
+      return;
+    }
+    setErrorMsg(null);
     const nextCoupon: Coupon = {
       code: cleanCode,
       discountType,
@@ -257,23 +322,36 @@ export function AdminCouponsPanel({
       active,
       description,
     };
-    await saveCouponAdmin(nextCoupon);
-    const exists = coupons.some((c) => c.code === cleanCode);
-    onCouponsChanged(
-      exists
-        ? coupons.map((c) => (c.code === cleanCode ? nextCoupon : c))
-        : [nextCoupon, ...coupons]
-    );
-    setCode('');
-    setDescription('');
+    try {
+      await saveCouponAdmin(nextCoupon);
+      const exists = coupons.some((c) => c.code === cleanCode);
+      onCouponsChanged(
+        exists
+          ? coupons.map((c) => (c.code === cleanCode ? nextCoupon : c))
+          : [nextCoupon, ...coupons]
+      );
+      setCode('');
+      setDescription('');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to save coupon.'
+      );
+    }
   };
 
   const toggleActive = async (coupon: Coupon) => {
+    setErrorMsg(null);
     const updated = { ...coupon, active: !coupon.active };
-    await saveCouponAdmin(updated);
-    onCouponsChanged(
-      coupons.map((c) => (c.code === coupon.code ? updated : c))
-    );
+    try {
+      await saveCouponAdmin(updated);
+      onCouponsChanged(
+        coupons.map((c) => (c.code === coupon.code ? updated : c))
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to toggle coupon.'
+      );
+    }
   };
 
   return (
@@ -281,6 +359,12 @@ export function AdminCouponsPanel({
       <h2 className="font-display font-bold text-xl text-[#0F172A]">
         Coupons &amp; Offers Manager
       </h2>
+
+      {errorMsg && (
+        <p role="alert" className="text-xs font-medium text-red-600">
+          {errorMsg}
+        </p>
+      )}
 
       <form
         onSubmit={handleSave}
@@ -391,17 +475,46 @@ export function AdminCouponsPanel({
               >
                 {c.active ? 'Active' : 'Disabled'}
               </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteCouponAdmin(c.code);
-                  onCouponsChanged(coupons.filter((x) => x.code !== c.code));
-                }}
-                aria-label={`Delete coupon ${c.code}`}
-                className="p-1.5 text-red-600 hover:bg-red-50 rounded"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              {confirmDeleteCode === c.code ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setErrorMsg(null);
+                      try {
+                        await deleteCouponAdmin(c.code);
+                        onCouponsChanged(coupons.filter((x) => x.code !== c.code));
+                        setConfirmDeleteCode(null);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to delete coupon.'
+                        );
+                      }
+                    }}
+                    className="px-2 py-1 text-[11px] font-semibold bg-red-600 text-white rounded"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteCode(null)}
+                    className="px-2 py-1 text-[11px] font-semibold bg-slate-100 text-[#64748B] rounded"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteCode(c.code)}
+                  aria-label={`Delete coupon ${c.code}`}
+                  className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -429,30 +542,39 @@ export function AdminPaymentsPanel({
     active: true,
     sortOrder: paymentMethods.length + 1,
   });
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing.name.trim()) return;
+    setErrorMsg(null);
     const id = editing.id || slugifyId(editing.name);
     const prepared: PaymentMethod = { ...editing, id };
-    await savePaymentMethodAdmin(prepared);
-    const exists = paymentMethods.some((m) => m.id === id);
-    onPaymentsChanged(
-      exists
-        ? paymentMethods.map((m) => (m.id === id ? prepared : m))
-        : [...paymentMethods, prepared]
-    );
-    setEditing({
-      id: '',
-      name: '',
-      type: 'mobile_wallet',
-      accountNumber: '',
-      accountType: 'Personal',
-      instructions: '',
-      requiresTrxId: true,
-      active: true,
-      sortOrder: paymentMethods.length + 2,
-    });
+    try {
+      await savePaymentMethodAdmin(prepared);
+      const exists = paymentMethods.some((m) => m.id === id);
+      onPaymentsChanged(
+        exists
+          ? paymentMethods.map((m) => (m.id === id ? prepared : m))
+          : [...paymentMethods, prepared]
+      );
+      setEditing({
+        id: '',
+        name: '',
+        type: 'mobile_wallet',
+        accountNumber: '',
+        accountType: 'Personal',
+        instructions: '',
+        requiresTrxId: true,
+        active: true,
+        sortOrder: paymentMethods.length + 2,
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to save payment method.'
+      );
+    }
   };
 
   return (
@@ -460,6 +582,12 @@ export function AdminPaymentsPanel({
       <h2 className="font-display font-bold text-xl text-[#0F172A]">
         Dynamic Payment Methods Manager
       </h2>
+
+      {errorMsg && (
+        <p role="alert" className="text-xs font-medium text-red-600">
+          {errorMsg}
+        </p>
+      )}
 
       <form
         onSubmit={handleSave}
@@ -589,11 +717,20 @@ export function AdminPaymentsPanel({
               <button
                 type="button"
                 onClick={async () => {
+                  setErrorMsg(null);
                   const updated = { ...pm, active: !pm.active };
-                  await savePaymentMethodAdmin(updated);
-                  onPaymentsChanged(
-                    paymentMethods.map((x) => (x.id === pm.id ? updated : x))
-                  );
+                  try {
+                    await savePaymentMethodAdmin(updated);
+                    onPaymentsChanged(
+                      paymentMethods.map((x) => (x.id === pm.id ? updated : x))
+                    );
+                  } catch (err) {
+                    setErrorMsg(
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to update payment method.'
+                    );
+                  }
                 }}
                 className={`px-3 py-1 rounded-md text-xs font-semibold ${
                   pm.active
@@ -610,19 +747,48 @@ export function AdminPaymentsPanel({
               >
                 Edit
               </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deletePaymentMethodAdmin(pm.id);
-                  onPaymentsChanged(
-                    paymentMethods.filter((x) => x.id !== pm.id)
-                  );
-                }}
-                aria-label={`Delete ${pm.name}`}
-                className="p-1.5 text-red-600 hover:bg-red-50 rounded-md"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              {confirmDeleteId === pm.id ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setErrorMsg(null);
+                      try {
+                        await deletePaymentMethodAdmin(pm.id);
+                        onPaymentsChanged(
+                          paymentMethods.filter((x) => x.id !== pm.id)
+                        );
+                        setConfirmDeleteId(null);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to delete payment method.'
+                        );
+                      }
+                    }}
+                    className="px-2 py-1 text-[11px] font-semibold bg-red-600 text-white rounded"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(null)}
+                    className="px-2 py-1 text-[11px] font-semibold bg-slate-100 text-[#64748B] rounded"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(pm.id)}
+                  aria-label={`Delete ${pm.name}`}
+                  className="p-1.5 text-red-600 hover:bg-red-50 rounded-md"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -642,15 +808,29 @@ export function AdminSettingsPanel({
   const [draft, setDraft] = useState<StorefrontSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      (draft.logoUrl.trim() && !safeImageUrl(draft.logoUrl)) ||
+      (draft.heroImageUrl.trim() && !safeImageUrl(draft.heroImageUrl)) ||
+      (draft.instagramUrl.trim() && !safeImageUrl(draft.instagramUrl))
+    ) {
+      setErrorMsg('Logo, Hero, and Instagram URLs must start with https://, http://, or /.');
+      return;
+    }
     setSaving(true);
     setSavedNotice(false);
+    setErrorMsg(null);
     try {
       await saveStorefrontSettingsAdmin(draft);
       onSettingsSaved(draft);
       setSavedNotice(true);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to save storefront settings.'
+      );
     } finally {
       setSaving(false);
     }
@@ -671,6 +851,12 @@ export function AdminSettingsPanel({
           {saving ? 'Saving...' : 'Save Settings'}
         </button>
       </div>
+
+      {errorMsg && (
+        <p role="alert" className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-lg">
+          {errorMsg}
+        </p>
+      )}
 
       {savedNotice && (
         <p className="p-3 bg-[#00685B]/10 border border-[#00685B]/20 text-[#00685B] text-xs font-semibold rounded-lg">
@@ -903,6 +1089,7 @@ export function AdminRolesPanel({
 }) {
   const [newEmail, setNewEmail] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmRemoveEmail, setConfirmRemoveEmail] = useState<string | null>(null);
   const isMaster = isMasterAdminEmail(currentEmail);
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -914,14 +1101,20 @@ export function AdminRolesPanel({
       return;
     }
     setErrorMsg(null);
-    await addAdminUserMaster(normalized, currentEmail);
-    if (!adminUsers.some((a) => a.email === normalized)) {
-      onAdminsChanged([
-        ...adminUsers,
-        { email: normalized, addedBy: currentEmail },
-      ]);
+    try {
+      await addAdminUserMaster(normalized, currentEmail);
+      if (!adminUsers.some((a) => a.email === normalized)) {
+        onAdminsChanged([
+          ...adminUsers,
+          { email: normalized, addedBy: currentEmail },
+        ]);
+      }
+      setNewEmail('');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to grant admin access.'
+      );
     }
-    setNewEmail('');
   };
 
   return (
@@ -984,19 +1177,48 @@ export function AdminRolesPanel({
               <p className="text-xs text-[#64748B]">Added by {adm.addedBy}</p>
             </div>
             {isMaster && !isMasterAdminEmail(adm.email) && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await removeAdminUserMaster(adm.email);
-                  onAdminsChanged(
-                    adminUsers.filter((a) => a.email !== adm.email)
-                  );
-                }}
-                aria-label={`Remove admin ${adm.email}`}
-                className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              confirmRemoveEmail === adm.email ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setErrorMsg(null);
+                      try {
+                        await removeAdminUserMaster(adm.email);
+                        onAdminsChanged(
+                          adminUsers.filter((a) => a.email !== adm.email)
+                        );
+                        setConfirmRemoveEmail(null);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to remove admin.'
+                        );
+                      }
+                    }}
+                    className="px-2 py-1 text-[11px] font-semibold bg-red-600 text-white rounded"
+                  >
+                    Remove
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRemoveEmail(null)}
+                    className="px-2 py-1 text-[11px] font-semibold bg-slate-100 text-[#64748B] rounded"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemoveEmail(adm.email)}
+                  aria-label={`Remove admin ${adm.email}`}
+                  className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )
             )}
           </div>
         ))}

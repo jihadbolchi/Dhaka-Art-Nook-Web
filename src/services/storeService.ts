@@ -44,6 +44,8 @@ import {
   generateTrackingCode,
   isMasterAdminEmail,
   normalizePhone,
+  resolveAuthoritativeOrder,
+  safeImageUrl,
 } from '../utils/commerce';
 
 function timestampToMs(val: unknown): number {
@@ -215,7 +217,43 @@ export async function placeCustomerOrder(params: {
   const normalizedPhone = normalizePhone(params.customerPhone);
   const trackingKey = buildTrackingKey(trackingCode, normalizedPhone);
 
-  const orderItems: OrderItem[] = params.items.map((item) => ({
+  const affectedProductIds = Array.from(
+    new Set(params.items.map((i) => i.productId))
+  );
+
+  // Fetch authoritative storefront settings, live coupon, and live product docs before committing
+  const [liveSettings, liveCoupon, existingSnaps] = await Promise.all([
+    fetchStorefrontSettings(),
+    params.couponCode ? validatePromoCode(params.couponCode) : Promise.resolve(null),
+    Promise.all(affectedProductIds.map((pid) => getDoc(doc(db, 'products', pid)))),
+  ]);
+
+  const liveFirestoreProducts = new Map<string, Product>();
+  existingSnaps.forEach((snap) => {
+    if (snap.exists()) {
+      liveFirestoreProducts.set(snap.id, snap.data() as Product);
+    }
+  });
+
+  const mergedCatalog = params.currentProducts.map(
+    (p) => liveFirestoreProducts.get(p.id) ?? p
+  );
+  liveFirestoreProducts.forEach((p, id) => {
+    if (!mergedCatalog.some((c) => c.id === id)) {
+      mergedCatalog.push(p);
+    }
+  });
+
+  const authoritative = resolveAuthoritativeOrder({
+    items: params.items,
+    catalogProducts: mergedCatalog,
+    deliveryZone: params.deliveryZone,
+    settings: liveSettings,
+    coupon: liveCoupon,
+    paymentMethod: params.paymentMethod,
+  });
+
+  const orderItems: OrderItem[] = authoritative.resolvedItems.map((item) => ({
     productId: item.productId,
     title: item.title,
     ...(item.variantId ? { variantId: item.variantId } : {}),
@@ -241,11 +279,11 @@ export async function placeCustomerOrder(params: {
     deliveryAddress: params.deliveryAddress.trim().slice(0, 400),
     orderNote: params.orderNote?.trim().slice(0, 400) || '',
     items: orderItems,
-    subtotal: params.subtotal,
-    discountAmount: params.discountAmount,
-    couponCode: params.couponCode || null,
-    deliveryCharge: params.deliveryCharge,
-    total: params.total,
+    subtotal: authoritative.subtotal,
+    discountAmount: authoritative.discountAmount,
+    couponCode: authoritative.couponCode,
+    deliveryCharge: authoritative.deliveryCharge,
+    total: authoritative.total,
     paymentMethodId: params.paymentMethod.id,
     paymentMethodName: params.paymentMethod.name,
     senderNumber: params.paymentMethod.requiresTrxId
@@ -258,35 +296,29 @@ export async function placeCustomerOrder(params: {
     updatedAt: serverTimestamp(),
   };
 
+  // Public tracking collection omits residential address, senderNumber, and trxId PII
   const trackingPayload: Record<string, unknown> = {
     orderId,
     trackingCode,
     customerName: orderPayload.customerName,
     customerPhone: normalizedPhone,
     deliveryZone: params.deliveryZone,
-    deliveryAddress: orderPayload.deliveryAddress,
     items: orderItems,
-    subtotal: params.subtotal,
-    discountAmount: params.discountAmount,
-    couponCode: params.couponCode || null,
-    deliveryCharge: params.deliveryCharge,
-    total: params.total,
+    subtotal: authoritative.subtotal,
+    discountAmount: authoritative.discountAmount,
+    couponCode: authoritative.couponCode,
+    deliveryCharge: authoritative.deliveryCharge,
+    total: authoritative.total,
     paymentMethodName: params.paymentMethod.name,
-    senderNumber: orderPayload.senderNumber,
-    trxId: orderPayload.trxId,
     paymentStatus,
     status: 'Pending Approval' as OrderStatus,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
-  // Compute updated stock per product
-  const affectedProductIds = Array.from(
-    new Set(params.items.map((i) => i.productId))
-  );
-  const updatedProducts = params.currentProducts.map((product) => {
+  const updatedProducts = mergedCatalog.map((product) => {
     if (!affectedProductIds.includes(product.id)) return product;
-    const orderedForProd = params.items
+    const orderedForProd = authoritative.resolvedItems
       .filter((i) => i.productId === product.id)
       .map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
     return deductStockFromProduct(product, orderedForProd);
@@ -297,24 +329,17 @@ export async function placeCustomerOrder(params: {
     batch.set(doc(db, 'orders', orderId), orderPayload);
     batch.set(doc(db, 'tracking', trackingKey), trackingPayload);
 
-    // Check which affected products actually exist in Firestore before updating stock
-    const existingSnaps = await Promise.all(
-      affectedProductIds.map((pid) => getDoc(doc(db, 'products', pid)))
-    );
-
-    existingSnaps.forEach((snap) => {
-      if (snap.exists()) {
-        const liveProduct = snap.data() as Product;
-        const orderedForProd = params.items
-          .filter((i) => i.productId === liveProduct.id)
-          .map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
-        const nextProd = deductStockFromProduct(liveProduct, orderedForProd);
-        batch.update(doc(db, 'products', liveProduct.id), {
-          stock: nextProd.stock,
-          variants: nextProd.variants,
-          updatedAt: serverTimestamp(),
-        });
-      }
+    liveFirestoreProducts.forEach((liveProduct) => {
+      const orderedForProd = authoritative.resolvedItems
+        .filter((i) => i.productId === liveProduct.id)
+        .map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
+      const nextProd = deductStockFromProduct(liveProduct, orderedForProd);
+      batch.update(doc(db, 'products', liveProduct.id), {
+        stock: nextProd.stock,
+        variants: nextProd.variants,
+        lastOrderId: orderId,
+        updatedAt: serverTimestamp(),
+      });
     });
 
     await batch.commit();
@@ -333,11 +358,11 @@ export async function placeCustomerOrder(params: {
     deliveryAddress: String(orderPayload.deliveryAddress),
     orderNote: String(orderPayload.orderNote),
     items: orderItems,
-    subtotal: params.subtotal,
-    discountAmount: params.discountAmount,
-    couponCode: params.couponCode || null,
-    deliveryCharge: params.deliveryCharge,
-    total: params.total,
+    subtotal: authoritative.subtotal,
+    discountAmount: authoritative.discountAmount,
+    couponCode: authoritative.couponCode,
+    deliveryCharge: authoritative.deliveryCharge,
+    total: authoritative.total,
     paymentMethodId: params.paymentMethod.id,
     paymentMethodName: params.paymentMethod.name,
     senderNumber: String(orderPayload.senderNumber),
@@ -435,8 +460,11 @@ export async function submitContactMessage(input: {
 
 // --- Admin Role & Seed Helpers ---
 
-export async function checkIsUserAdmin(email?: string | null): Promise<boolean> {
-  if (!email) return false;
+export async function checkIsUserAdmin(
+  email?: string | null,
+  emailVerified = false
+): Promise<boolean> {
+  if (!email || !emailVerified) return false;
   const normalized = email.trim().toLowerCase();
   if (isMasterAdminEmail(normalized)) return true;
   try {
@@ -563,7 +591,7 @@ export async function saveProductAdmin(
     categoryId: product.categoryId,
     categoryName: product.categoryName,
     description: product.description.trim(),
-    images: product.images.filter((u) => u.trim().length > 0),
+    images: product.images.map((u) => safeImageUrl(u)).filter(Boolean),
     regularPrice: Number(product.regularPrice) || 0,
     offerPrice:
       product.offerPrice !== null &&
@@ -629,7 +657,7 @@ export async function saveCategoryAdmin(category: Category): Promise<void> {
     await setDoc(doc(db, 'categories', category.id), {
       id: category.id,
       name: category.name.trim(),
-      imageUrl: category.imageUrl.trim(),
+      imageUrl: safeImageUrl(category.imageUrl),
       sortOrder: Number(category.sortOrder) || 1,
       active: Boolean(category.active),
     });
@@ -715,10 +743,10 @@ export async function saveStorefrontSettingsAdmin(
 ): Promise<void> {
   try {
     await setDoc(doc(db, 'settings', 'storefront'), {
-      logoUrl: settings.logoUrl.trim(),
+      logoUrl: safeImageUrl(settings.logoUrl),
       heroHeadline: settings.heroHeadline.trim(),
       heroSubtitle: settings.heroSubtitle.trim(),
-      heroImageUrl: settings.heroImageUrl.trim(),
+      heroImageUrl: safeImageUrl(settings.heroImageUrl),
       heroCtaText: settings.heroCtaText.trim(),
       heroCtaCategory: settings.heroCtaCategory || 'all',
       deliveryChargeInsideDhaka: Number(settings.deliveryChargeInsideDhaka) || 0,
@@ -726,7 +754,7 @@ export async function saveStorefrontSettingsAdmin(
         Number(settings.deliveryChargeOutsideDhaka) || 0,
       storePhone: settings.storePhone.trim(),
       storeAddress: settings.storeAddress.trim(),
-      instagramUrl: settings.instagramUrl.trim(),
+      instagramUrl: safeImageUrl(settings.instagramUrl),
       aboutTitle: settings.aboutTitle.trim(),
       aboutBody: settings.aboutBody.trim(),
       updatedAt: serverTimestamp(),

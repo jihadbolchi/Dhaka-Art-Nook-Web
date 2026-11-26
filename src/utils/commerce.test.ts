@@ -8,7 +8,11 @@ import {
   formatBDT,
   getEffectivePrice,
   getProductPricing,
+  getTotalProductStock,
   normalizePhone,
+  resolveAuthoritativeOrder,
+  safeImageUrl,
+  slugifyId,
   validateCheckoutForm,
 } from './commerce';
 import type { CartItem, Coupon, PaymentMethod, Product } from '../types';
@@ -151,5 +155,172 @@ test('validateCheckoutForm enforces required bKash TrxID and sender number', () 
       itemsCount: 1,
     }),
     null
+  );
+});
+
+test('safeImageUrl blocks unsafe protocols, protocol-relative URLs, and malformed prefixes', () => {
+  assert.equal(safeImageUrl('javascript:alert(1)'), '');
+  assert.equal(safeImageUrl('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(safeImageUrl('//evil.example/payload.png'), '');
+  assert.equal(safeImageUrl('https:// "onclick=alert(1)'), '');
+  assert.equal(safeImageUrl('http://<script>'), '');
+  assert.equal(safeImageUrl('  https://cdn.example.com/resin.jpg  '), 'https://cdn.example.com/resin.jpg');
+  assert.equal(safeImageUrl('http://localhost:3000/img.png'), 'http://localhost:3000/img.png');
+  assert.equal(safeImageUrl('/src/assets/hero.png'), '/src/assets/hero.png');
+});
+
+test('slugifyId and getTotalProductStock handle edge cases cleanly', () => {
+  assert.equal(slugifyId('  Crystal Epoxy Resin 2:1!  '), 'crystal-epoxy-resin-2-1');
+  assert.match(slugifyId('!!!'), /^item-\d+$/);
+  assert.equal(getTotalProductStock(sampleProduct), 15);
+  assert.equal(
+    getTotalProductStock({ ...sampleProduct, variants: [], stock: -4 }),
+    0
+  );
+});
+
+test('resolveAuthoritativeOrder recomputes tampered prices and strips ineligible coupons', () => {
+  const cod: PaymentMethod = {
+    id: 'cod',
+    name: 'Cash on Delivery',
+    type: 'cod',
+    accountType: 'None',
+    instructions: 'Pay courier',
+    requiresTrxId: false,
+    active: true,
+    sortOrder: 1,
+  };
+  const tamperedCart: CartItem[] = [
+    {
+      key: 'resin-1:v1',
+      productId: 'resin-1',
+      title: 'Tampered Title',
+      image: '/fake.jpg',
+      variantId: 'v1',
+      unitPrice: 1,
+      regularPrice: 1,
+      quantity: 2,
+      maxStock: 99,
+    },
+  ];
+  const highMinCoupon: Coupon = {
+    code: 'VIP500',
+    discountType: 'fixed',
+    value: 500,
+    minOrderAmount: 3000,
+    active: true,
+  };
+
+  const resolved = resolveAuthoritativeOrder({
+    items: tamperedCart,
+    catalogProducts: [sampleProduct],
+    deliveryZone: 'inside_dhaka',
+    settings: { deliveryChargeInsideDhaka: 80, deliveryChargeOutsideDhaka: 130 },
+    coupon: highMinCoupon,
+    paymentMethod: cod,
+  });
+
+  assert.equal(resolved.resolvedItems[0].unitPrice, 480);
+  assert.equal(resolved.resolvedItems[0].title, 'Crystal Clear Epoxy Resin');
+  assert.equal(resolved.subtotal, 960);
+  assert.equal(resolved.discountAmount, 0);
+  assert.equal(resolved.couponCode, null);
+  assert.equal(resolved.deliveryCharge, 80);
+  assert.equal(resolved.total, 1040);
+});
+
+test('resolveAuthoritativeOrder rejects inactive products, inactive payment methods, and cumulative oversell', () => {
+  const cod: PaymentMethod = {
+    id: 'cod',
+    name: 'Cash on Delivery',
+    type: 'cod',
+    accountType: 'None',
+    instructions: 'Pay courier',
+    requiresTrxId: false,
+    active: true,
+    sortOrder: 1,
+  };
+
+  // Inactive payment method
+  assert.throws(() =>
+    resolveAuthoritativeOrder({
+      items: [
+        {
+          key: 'resin-1:v1',
+          productId: 'resin-1',
+          title: 'Resin',
+          image: '/img.jpg',
+          variantId: 'v1',
+          unitPrice: 480,
+          regularPrice: 550,
+          quantity: 1,
+          maxStock: 5,
+        },
+      ],
+      catalogProducts: [sampleProduct],
+      deliveryZone: 'inside_dhaka',
+      settings: { deliveryChargeInsideDhaka: 80, deliveryChargeOutsideDhaka: 130 },
+      coupon: null,
+      paymentMethod: { ...cod, active: false },
+    })
+  );
+
+  // Inactive product
+  assert.throws(() =>
+    resolveAuthoritativeOrder({
+      items: [
+        {
+          key: 'resin-1:v1',
+          productId: 'resin-1',
+          title: 'Resin',
+          image: '/img.jpg',
+          variantId: 'v1',
+          unitPrice: 480,
+          regularPrice: 550,
+          quantity: 1,
+          maxStock: 5,
+        },
+      ],
+      catalogProducts: [{ ...sampleProduct, active: false }],
+      deliveryZone: 'inside_dhaka',
+      settings: { deliveryChargeInsideDhaka: 80, deliveryChargeOutsideDhaka: 130 },
+      coupon: null,
+      paymentMethod: cod,
+    })
+  );
+
+  // Cumulative duplicate lines for v1 (stock 5, requested 3 + 3 = 6)
+  assert.throws(() =>
+    resolveAuthoritativeOrder({
+      items: [
+        {
+          key: 'resin-1:v1-a',
+          productId: 'resin-1',
+          title: 'Resin',
+          image: '/img.jpg',
+          variantId: 'v1',
+          unitPrice: 480,
+          regularPrice: 550,
+          quantity: 3,
+          maxStock: 5,
+        },
+        {
+          key: 'resin-1:v1-b',
+          productId: 'resin-1',
+          title: 'Resin',
+          image: '/img.jpg',
+          variantId: 'v1',
+          unitPrice: 480,
+          regularPrice: 550,
+          quantity: 3,
+          maxStock: 5,
+        },
+      ],
+      catalogProducts: [sampleProduct],
+      deliveryZone: 'outside_dhaka',
+      settings: { deliveryChargeInsideDhaka: 80, deliveryChargeOutsideDhaka: 130 },
+      coupon: null,
+      paymentMethod: cod,
+    })
   );
 });

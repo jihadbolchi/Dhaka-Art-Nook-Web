@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Edit3, Plus, Trash2, X } from 'lucide-react';
 import type { Category, Product, ProductVariant } from '../../types';
-import { formatBDT, getTotalProductStock, slugifyId } from '../../utils/commerce';
+import { formatBDT, getTotalProductStock, safeImageUrl, slugifyId } from '../../utils/commerce';
 import {
   deleteProductAdmin,
   saveProductAdmin,
@@ -23,6 +23,7 @@ export function AdminProductsPanel({
   const [isNew, setIsNew] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const openNewProduct = () => {
     const firstCat = categories[0];
@@ -71,12 +72,19 @@ export function AdminProductsPanel({
         ? editing.variants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0)
         : Math.max(0, Number(editing.stock) || 0);
 
+    const rawImages = editing.images.map((u) => u.trim()).filter(Boolean);
+    const invalidImage = rawImages.find((u) => !safeImageUrl(u));
+    if (invalidImage) {
+      setStatusMsg('Image URLs must start with https://, http://, or /.');
+      return;
+    }
+
     const prepared: Product = {
       ...editing,
       id: isNew ? slugifyId(`${editing.title}-${Date.now().toString().slice(-4)}`) : editing.id,
       slug: slugifyId(editing.title),
       categoryName: cat?.name || editing.categoryName,
-      images: editing.images.map((u) => u.trim()).filter(Boolean),
+      images: rawImages.map((u) => safeImageUrl(u)).filter(Boolean),
       stock: computedStock,
       offerPrice:
         editing.offerPrice && Number(editing.offerPrice) > 0
@@ -109,6 +117,7 @@ export function AdminProductsPanel({
     try {
       await deleteProductAdmin(productId);
       onProductsChanged(products.filter((p) => p.id !== productId));
+      setConfirmDeleteId(null);
     } catch (err) {
       setStatusMsg(
         err instanceof Error ? err.message : 'Failed to delete product.'
@@ -148,6 +157,12 @@ export function AdminProductsPanel({
           Add New Product
         </button>
       </div>
+
+      {statusMsg && !editing && (
+        <p role="alert" className="text-xs font-medium text-red-600">
+          {statusMsg}
+        </p>
+      )}
 
       {editing && (
         <form
@@ -552,14 +567,33 @@ export function AdminProductsPanel({
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(prod.id)}
-                          aria-label={`Delete ${prod.title}`}
-                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {confirmDeleteId === prod.id ? (
+                          <div className="inline-flex items-center gap-1 ml-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(prod.id)}
+                              className="px-2 py-1 text-[11px] font-semibold bg-red-600 text-white rounded"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-1 text-[11px] font-semibold bg-slate-100 text-[#64748B] rounded"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(prod.id)}
+                            aria-label={`Delete ${prod.title}`}
+                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

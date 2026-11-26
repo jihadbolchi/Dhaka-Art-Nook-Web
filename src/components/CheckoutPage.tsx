@@ -113,6 +113,12 @@ export function CheckoutPage({
     }
   };
 
+  const handleRemovePromo = () => {
+    setAppliedCoupon(null);
+    setPromoInput('');
+    setPromoStatus(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const validationErr = validateCheckoutForm({
@@ -524,22 +530,34 @@ export function CheckoutPage({
                 placeholder="Enter promo code"
                 className="flex-1 h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm uppercase focus:bg-white focus:outline-none focus:border-[#00685B]"
               />
-              <button
-                type="button"
-                disabled={checkingPromo}
-                onClick={handleApplyPromo}
-                className="px-4 h-10 bg-[#0F172A] text-white text-xs font-semibold rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
-              >
-                {checkingPromo ? 'Checking...' : 'Apply'}
-              </button>
+              {appliedCoupon ? (
+                <button
+                  type="button"
+                  onClick={handleRemovePromo}
+                  className="px-4 h-10 bg-slate-100 text-[#0F172A] text-xs font-semibold rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap"
+                >
+                  Remove
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={checkingPromo}
+                  onClick={handleApplyPromo}
+                  className="px-4 h-10 bg-[#0F172A] text-white text-xs font-semibold rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
+                >
+                  {checkingPromo ? 'Checking...' : 'Apply'}
+                </button>
+              )}
             </div>
-            {promoStatus && (
+            {(promoStatus || summary.couponError) && (
               <p
                 className={`text-xs font-medium ${
-                  appliedCoupon ? 'text-[#00685B]' : 'text-red-600'
+                  appliedCoupon && !summary.couponError
+                    ? 'text-[#00685B]'
+                    : 'text-red-600'
                 }`}
               >
-                {promoStatus}
+                {summary.couponError || promoStatus}
               </p>
             )}
           </div>

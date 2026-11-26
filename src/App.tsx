@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
@@ -51,7 +51,12 @@ import { AuthModal } from './components/AuthModal';
 import { MyOrdersPage } from './components/MyOrdersPage';
 import { AboutPage } from './components/AboutPage';
 import { ContactPage } from './components/ContactPage';
-import { AdminDashboard } from './components/AdminDashboard';
+
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({
+    default: m.AdminDashboard,
+  }))
+);
 
 const CART_STORAGE_KEY = 'dan_cart_v1';
 const ORDERS_STORAGE_KEY = 'dan_guest_orders_v1';
@@ -153,7 +158,10 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       if (user?.email) {
-        const adminStatus = await checkIsUserAdmin(user.email);
+        const adminStatus = await checkIsUserAdmin(
+          user.email,
+          user.emailVerified
+        );
         setIsAdmin(adminStatus);
       } else {
         setIsAdmin(false);
@@ -308,6 +316,74 @@ export default function App() {
     products.find((p) => p.id === selectedProductId) || products[0];
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
+  // Sync dynamic page title, meta description, canonical URL, and Product JSON-LD
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const viewTitles: Record<AppView, string> = {
+      home: 'Dhaka Art Nook — Art & Craft Supplies Store BD',
+      shop: 'Shop All Art & Craft Supplies — Dhaka Art Nook',
+      product: activeProduct
+        ? `${activeProduct.title} — Dhaka Art Nook`
+        : 'Product Details — Dhaka Art Nook',
+      checkout: 'Checkout — Dhaka Art Nook',
+      'order-confirmation': 'Order Confirmed — Dhaka Art Nook',
+      'track-order': 'Track Your Order — Dhaka Art Nook',
+      'my-orders': 'My Order History — Dhaka Art Nook',
+      about: 'About Us — Dhaka Art Nook',
+      contact: 'Contact Us — Dhaka Art Nook',
+      admin: 'Admin Dashboard — Dhaka Art Nook',
+    };
+    const nextTitle = viewTitles[activeView] || viewTitles.home;
+    document.title = nextTitle;
+
+    const nextDesc =
+      activeView === 'product' && activeProduct
+        ? activeProduct.description.slice(0, 158)
+        : 'Shop epoxy resin, gypsum, soy wax, acrylic paints, brushes, canvas & block print supplies across Bangladesh at Dhaka Art Nook.';
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) metaDesc.setAttribute('content', nextDesc);
+
+    const canonicalUrl = window.location.origin + window.location.pathname;
+    let canonical = document.querySelector('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonical);
+    }
+    canonical.setAttribute('href', canonicalUrl);
+
+    const existingProductLd = document.getElementById('dan-product-ld');
+    if (activeView === 'product' && activeProduct) {
+      const pricing = getProductPricing(activeProduct);
+      const ldJson = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: activeProduct.title,
+        description: activeProduct.description,
+        category: activeProduct.categoryName,
+        image: activeProduct.images,
+        offers: {
+          '@type': 'Offer',
+          priceCurrency: 'BDT',
+          price: pricing.effectivePrice,
+          availability:
+            pricing.stock > 0
+              ? 'https://schema.org/InStock'
+              : 'https://schema.org/OutOfStock',
+        },
+      };
+      const script = existingProductLd || document.createElement('script');
+      script.id = 'dan-product-ld';
+      script.setAttribute('type', 'application/ld+json');
+      script.textContent = JSON.stringify(ldJson);
+      if (!existingProductLd) {
+        document.head.appendChild(script);
+      }
+    } else if (existingProductLd) {
+      existingProductLd.remove();
+    }
+  }, [activeView, activeProduct]);
+
   return (
     <ErrorBoundary>
       <div className="min-h-screen flex flex-col bg-white text-[#0F172A]">
@@ -435,18 +511,26 @@ export default function App() {
           {activeView === 'contact' && <ContactPage settings={settings} />}
 
           {activeView === 'admin' && isAdmin && currentUser && (
-            <AdminDashboard
-              currentUser={currentUser}
-              products={products}
-              categories={categories}
-              paymentMethods={paymentMethods}
-              settings={settings}
-              onProductsChanged={setProducts}
-              onCategoriesChanged={setCategories}
-              onPaymentsChanged={setPaymentMethods}
-              onSettingsChanged={setSettings}
-              onDownloadReceipt={(ord) => setReceiptTarget(ord)}
-            />
+            <Suspense
+              fallback={
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+                  <div className="h-40 rounded-2xl bg-[#F8FAFC] border border-slate-200 animate-pulse" />
+                </div>
+              }
+            >
+              <AdminDashboard
+                currentUser={currentUser}
+                products={products}
+                categories={categories}
+                paymentMethods={paymentMethods}
+                settings={settings}
+                onProductsChanged={setProducts}
+                onCategoriesChanged={setCategories}
+                onPaymentsChanged={setPaymentMethods}
+                onSettingsChanged={setSettings}
+                onDownloadReceipt={(ord) => setReceiptTarget(ord)}
+              />
+            </Suspense>
           )}
         </div>
 
