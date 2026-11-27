@@ -13,6 +13,7 @@ import {
   writeBatch,
   type Timestamp,
 } from 'firebase/firestore';
+import appletFirebaseConfig from '../../firebase-applet-config.json';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   INITIAL_CATEGORIES,
@@ -47,6 +48,13 @@ import {
   resolveAuthoritativeOrder,
   safeImageUrl,
 } from '../utils/commerce';
+import {
+  parseFirestoreRestSettings,
+  preloadImageUrl,
+  readCachedStorefrontSettings,
+  sanitizeStorefrontSettings,
+  writeCachedStorefrontSettings,
+} from '../utils/settingsCache';
 
 function timestampToMs(val: unknown): number {
   if (!val) return Date.now();
@@ -57,17 +65,113 @@ function timestampToMs(val: unknown): number {
   return Date.now();
 }
 
-export async function fetchStorefrontSettings(): Promise<StorefrontSettings> {
-  try {
-    const snap = await getDoc(doc(db, 'settings', 'storefront'));
-    if (snap.exists()) {
-      return snap.data() as StorefrontSettings;
-    }
-    return INITIAL_SETTINGS;
-  } catch (error) {
-    console.warn('Using initial storefront settings fallback:', error);
-    return INITIAL_SETTINGS;
+let inFlightSettingsPromise: Promise<StorefrontSettings> | null = null;
+
+async function fetchStorefrontSettingsFromRest(): Promise<StorefrontSettings | null> {
+  const projectId = appletFirebaseConfig.projectId;
+  const databaseId = appletFirebaseConfig.firestoreDatabaseId || '(default)';
+  if (
+    !projectId ||
+    projectId.startsWith('YOUR_') ||
+    typeof fetch === 'undefined'
+  ) {
+    return null;
   }
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer =
+    controller && typeof globalThis.setTimeout === 'function'
+      ? globalThis.setTimeout(() => controller.abort(), 3500)
+      : null;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/settings/storefront`;
+    const response = await fetch(url, {
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    if (!response.ok) return null;
+    const json: unknown = await response.json();
+    return parseFirestoreRestSettings(json, INITIAL_SETTINGS);
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof globalThis.clearTimeout === 'function') {
+      globalThis.clearTimeout(timer);
+    }
+  }
+}
+
+function firstNonNullSettings(
+  promises: Promise<StorefrontSettings | null>[]
+): Promise<StorefrontSettings | null> {
+  return new Promise((resolve) => {
+    let remaining = promises.length;
+    if (remaining === 0) {
+      resolve(null);
+      return;
+    }
+    let settled = false;
+    promises.forEach((p) => {
+      p.then((val) => {
+        if (!settled && val) {
+          settled = true;
+          resolve(val);
+          return;
+        }
+        remaining -= 1;
+        if (!settled && remaining === 0) {
+          resolve(null);
+        }
+      }).catch(() => {
+        remaining -= 1;
+        if (!settled && remaining === 0) {
+          resolve(null);
+        }
+      });
+    });
+  });
+}
+
+export function prefetchStorefrontSettings(
+  forceRefresh = false
+): Promise<StorefrontSettings> {
+  if (!forceRefresh && inFlightSettingsPromise) {
+    return inFlightSettingsPromise;
+  }
+
+  const task = (async () => {
+    const restPromise = fetchStorefrontSettingsFromRest();
+    const sdkPromise = getDoc(doc(db, 'settings', 'storefront'))
+      .then((snap) => {
+        if (!snap.exists()) return null;
+        return sanitizeStorefrontSettings(snap.data(), INITIAL_SETTINGS);
+      })
+      .catch(() => null);
+
+    try {
+      const liveSettings = await firstNonNullSettings([restPromise, sdkPromise]);
+      if (liveSettings) {
+        writeCachedStorefrontSettings(liveSettings, INITIAL_SETTINGS);
+        return liveSettings;
+      }
+      return readCachedStorefrontSettings(INITIAL_SETTINGS) ?? INITIAL_SETTINGS;
+    } catch (error) {
+      console.warn('Using storefront settings cache/fallback:', error);
+      return readCachedStorefrontSettings(INITIAL_SETTINGS) ?? INITIAL_SETTINGS;
+    }
+  })();
+
+  const tracked = task.finally(() => {
+    if (inFlightSettingsPromise === tracked) {
+      inFlightSettingsPromise = null;
+    }
+  });
+  inFlightSettingsPromise = tracked;
+  return tracked;
+}
+
+export async function fetchStorefrontSettings(): Promise<StorefrontSettings> {
+  return prefetchStorefrontSettings(false);
 }
 
 export async function fetchCategories(includeInactive = false): Promise<Category[]> {
@@ -805,24 +909,30 @@ export async function deletePaymentMethodAdmin(id: string): Promise<void> {
 export async function saveStorefrontSettingsAdmin(
   settings: StorefrontSettings
 ): Promise<void> {
+  const cleanSettings: StorefrontSettings = {
+    logoUrl: safeImageUrl(settings.logoUrl),
+    heroHeadline: settings.heroHeadline.trim(),
+    heroSubtitle: settings.heroSubtitle.trim(),
+    heroImageUrl: safeImageUrl(settings.heroImageUrl),
+    heroCtaText: settings.heroCtaText.trim(),
+    heroCtaCategory: settings.heroCtaCategory || 'all',
+    deliveryChargeInsideDhaka: Number(settings.deliveryChargeInsideDhaka) || 0,
+    deliveryChargeOutsideDhaka:
+      Number(settings.deliveryChargeOutsideDhaka) || 0,
+    storePhone: settings.storePhone.trim(),
+    storeAddress: settings.storeAddress.trim(),
+    instagramUrl: safeImageUrl(settings.instagramUrl),
+    aboutTitle: settings.aboutTitle.trim(),
+    aboutBody: settings.aboutBody.trim(),
+  };
   try {
     await setDoc(doc(db, 'settings', 'storefront'), {
-      logoUrl: safeImageUrl(settings.logoUrl),
-      heroHeadline: settings.heroHeadline.trim(),
-      heroSubtitle: settings.heroSubtitle.trim(),
-      heroImageUrl: safeImageUrl(settings.heroImageUrl),
-      heroCtaText: settings.heroCtaText.trim(),
-      heroCtaCategory: settings.heroCtaCategory || 'all',
-      deliveryChargeInsideDhaka: Number(settings.deliveryChargeInsideDhaka) || 0,
-      deliveryChargeOutsideDhaka:
-        Number(settings.deliveryChargeOutsideDhaka) || 0,
-      storePhone: settings.storePhone.trim(),
-      storeAddress: settings.storeAddress.trim(),
-      instagramUrl: safeImageUrl(settings.instagramUrl),
-      aboutTitle: settings.aboutTitle.trim(),
-      aboutBody: settings.aboutBody.trim(),
+      ...cleanSettings,
       updatedAt: serverTimestamp(),
     });
+    inFlightSettingsPromise = null;
+    writeCachedStorefrontSettings(cleanSettings, INITIAL_SETTINGS);
+    void preloadImageUrl(cleanSettings.heroImageUrl);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'settings/storefront');
   }

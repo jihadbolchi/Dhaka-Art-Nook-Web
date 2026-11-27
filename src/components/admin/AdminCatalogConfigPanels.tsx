@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -809,6 +809,18 @@ export function AdminSettingsPanel({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const isDirtyRef = useRef(false);
+
+  useEffect(() => {
+    if (!isDirtyRef.current) {
+      setDraft(settings);
+    }
+  }, [settings]);
+
+  const updateDraft = (next: StorefrontSettings) => {
+    isDirtyRef.current = true;
+    setDraft(next);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -825,6 +837,7 @@ export function AdminSettingsPanel({
     setErrorMsg(null);
     try {
       await saveStorefrontSettingsAdmin(draft);
+      isDirtyRef.current = false;
       onSettingsSaved(draft);
       setSavedNotice(true);
     } catch (err) {
@@ -886,7 +899,7 @@ export function AdminSettingsPanel({
               <input
                 type="text"
                 value={draft.logoUrl}
-                onChange={(e) => setDraft({ ...draft, logoUrl: e.target.value })}
+                onChange={(e) => updateDraft({ ...draft, logoUrl: e.target.value })}
                 className="flex-1 h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-xs"
               />
             </div>
@@ -909,7 +922,7 @@ export function AdminSettingsPanel({
                 type="text"
                 value={draft.heroImageUrl}
                 onChange={(e) =>
-                  setDraft({ ...draft, heroImageUrl: e.target.value })
+                  updateDraft({ ...draft, heroImageUrl: e.target.value })
                 }
                 className="flex-1 h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-xs"
               />
@@ -926,7 +939,7 @@ export function AdminSettingsPanel({
               type="text"
               value={draft.heroHeadline}
               onChange={(e) =>
-                setDraft({ ...draft, heroHeadline: e.target.value })
+                updateDraft({ ...draft, heroHeadline: e.target.value })
               }
               className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm"
             />
@@ -939,7 +952,7 @@ export function AdminSettingsPanel({
               type="text"
               value={draft.heroCtaText}
               onChange={(e) =>
-                setDraft({ ...draft, heroCtaText: e.target.value })
+                updateDraft({ ...draft, heroCtaText: e.target.value })
               }
               className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm"
             />
@@ -954,7 +967,7 @@ export function AdminSettingsPanel({
             rows={2}
             value={draft.heroSubtitle}
             onChange={(e) =>
-              setDraft({ ...draft, heroSubtitle: e.target.value })
+              updateDraft({ ...draft, heroSubtitle: e.target.value })
             }
             className="w-full p-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm"
           />
@@ -976,7 +989,7 @@ export function AdminSettingsPanel({
               min={0}
               value={draft.deliveryChargeInsideDhaka}
               onChange={(e) =>
-                setDraft({
+                updateDraft({
                   ...draft,
                   deliveryChargeInsideDhaka: Number(e.target.value),
                 })
@@ -993,7 +1006,7 @@ export function AdminSettingsPanel({
               min={0}
               value={draft.deliveryChargeOutsideDhaka}
               onChange={(e) =>
-                setDraft({
+                updateDraft({
                   ...draft,
                   deliveryChargeOutsideDhaka: Number(e.target.value),
                 })
@@ -1012,7 +1025,7 @@ export function AdminSettingsPanel({
               type="text"
               value={draft.storePhone}
               onChange={(e) =>
-                setDraft({ ...draft, storePhone: e.target.value })
+                updateDraft({ ...draft, storePhone: e.target.value })
               }
               className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm"
             />
@@ -1025,7 +1038,7 @@ export function AdminSettingsPanel({
               type="text"
               value={draft.storeAddress}
               onChange={(e) =>
-                setDraft({ ...draft, storeAddress: e.target.value })
+                updateDraft({ ...draft, storeAddress: e.target.value })
               }
               className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm"
             />
@@ -1038,7 +1051,7 @@ export function AdminSettingsPanel({
               type="url"
               value={draft.instagramUrl}
               onChange={(e) =>
-                setDraft({ ...draft, instagramUrl: e.target.value })
+                updateDraft({ ...draft, instagramUrl: e.target.value })
               }
               className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm"
             />
@@ -1057,7 +1070,7 @@ export function AdminSettingsPanel({
           <input
             type="text"
             value={draft.aboutTitle}
-            onChange={(e) => setDraft({ ...draft, aboutTitle: e.target.value })}
+            onChange={(e) => updateDraft({ ...draft, aboutTitle: e.target.value })}
             className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm"
           />
         </div>
@@ -1068,7 +1081,7 @@ export function AdminSettingsPanel({
           <textarea
             rows={4}
             value={draft.aboutBody}
-            onChange={(e) => setDraft({ ...draft, aboutBody: e.target.value })}
+            onChange={(e) => updateDraft({ ...draft, aboutBody: e.target.value })}
             className="w-full p-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm"
           />
         </div>

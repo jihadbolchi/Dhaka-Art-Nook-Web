@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
@@ -30,6 +30,12 @@ import {
   calculateOrderSummary,
   getProductPricing,
 } from './utils/commerce';
+import {
+  preloadImageUrl,
+  readCachedStorefrontSettings,
+  resolveInitialHeroState,
+  shouldPreloadHeroImageSwap,
+} from './utils/settingsCache';
 import {
   checkIsUserAdmin,
   fetchCategories,
@@ -76,7 +82,27 @@ function readInitialPathView(): AppView {
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>(readInitialPathView);
-  const [settings, setSettings] = useState<StorefrontSettings>(INITIAL_SETTINGS);
+  const [heroBoot] = useState(() =>
+    resolveInitialHeroState(
+      readCachedStorefrontSettings(INITIAL_SETTINGS),
+      INITIAL_SETTINGS
+    )
+  );
+  const [settings, setSettings] = useState<StorefrontSettings>(
+    heroBoot.initialSettings
+  );
+  const [settingsReady, setSettingsReady] = useState<boolean>(
+    heroBoot.isHeroReady
+  );
+  const latestHeroImageRef = useRef<string>(
+    heroBoot.isHeroReady ? heroBoot.initialSettings.heroImageUrl : ''
+  );
+
+  useEffect(() => {
+    if (settingsReady) {
+      latestHeroImageRef.current = settings.heroImageUrl;
+    }
+  }, [settings.heroImageUrl, settingsReady]);
   const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(
@@ -135,18 +161,38 @@ export default function App() {
     }
   }, [localOrders]);
 
-  // Boot Firestore & Load Storefront Data
+  // Boot Firestore & Load Storefront Data (Settings decoupled for fastest hero display)
   useEffect(() => {
-    testFirestoreConnection();
+    void testFirestoreConnection();
     let mounted = true;
+
+    fetchStorefrontSettings()
+      .then(async (liveSettings) => {
+        if (!mounted) return;
+        if (
+          shouldPreloadHeroImageSwap(
+            latestHeroImageRef.current,
+            liveSettings.heroImageUrl
+          )
+        ) {
+          await preloadImageUrl(liveSettings.heroImageUrl, 1500);
+        }
+        if (!mounted) return;
+        latestHeroImageRef.current = liveSettings.heroImageUrl;
+        setSettings(liveSettings);
+        setSettingsReady(true);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setSettingsReady(true);
+      });
+
     Promise.all([
-      fetchStorefrontSettings(),
       fetchCategories(false),
       fetchProducts(false),
       fetchPaymentMethods(false),
-    ]).then(([s, c, p, pm]) => {
+    ]).then(([c, p, pm]) => {
       if (!mounted) return;
-      setSettings(s);
       setCategories(c);
       setProducts(p);
       setPaymentMethods(pm);
@@ -446,6 +492,7 @@ export default function App() {
           {activeView === 'home' && (
             <HomePage
               settings={settings}
+              heroReady={settingsReady}
               categories={categories}
               products={products}
               onShopNow={(catId) => {

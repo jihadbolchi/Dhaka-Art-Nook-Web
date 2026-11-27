@@ -6,6 +6,7 @@ import { SafeImage } from './SafeImage';
 
 interface HomePageProps {
   settings: StorefrontSettings;
+  heroReady?: boolean;
   categories: Category[];
   products: Product[];
   onShopNow: (categoryId?: string) => void;
@@ -17,6 +18,7 @@ type HomeTab = 'featured' | 'bestsellers' | 'deals' | 'all';
 
 export function HomePage({
   settings,
+  heroReady = true,
   categories,
   products,
   onShopNow,
@@ -55,45 +57,76 @@ export function HomePage({
       {/* 1. Single Clean Hero Banner */}
       <section className="bg-[#F8FAFC] border-b border-slate-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 lg:py-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-stretch">
-            <div className="lg:col-span-6 min-w-0 flex flex-col justify-center space-y-5">
-              <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#0F172A] leading-[1.12] text-balance">
-                {settings.heroHeadline}
-              </h1>
-              <p className="text-sm sm:text-base text-[#64748B] leading-relaxed max-w-xl">
-                {settings.heroSubtitle}
-              </p>
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onShopNow(settings.heroCtaCategory || 'all')}
-                  className="inline-flex items-center gap-2 px-6 py-3.5 bg-[#FF7A00] hover:bg-[#E06B00] text-white font-semibold text-sm sm:text-base rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  <span>{settings.heroCtaText || 'Shop Now'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onShopNow('all')}
-                  className="inline-flex items-center gap-2 px-5 py-3.5 bg-white border border-slate-200 hover:border-[#00685B] text-[#0F172A] font-semibold text-sm sm:text-base rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  Browse Catalog
-                </button>
+          {!heroReady ? (
+            <div
+              className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-stretch animate-pulse"
+              aria-busy="true"
+              aria-label="Loading storefront banner"
+              data-testid="hero-loading-skeleton"
+            >
+              <div className="lg:col-span-6 min-w-0 flex flex-col justify-center space-y-5">
+                <div className="space-y-3">
+                  <div className="h-9 sm:h-11 lg:h-12 bg-slate-200/80 rounded-lg w-11/12" />
+                  <div className="h-9 sm:h-11 lg:h-12 bg-slate-200/80 rounded-lg w-3/4" />
+                </div>
+                <div className="space-y-2.5 max-w-xl">
+                  <div className="h-4 sm:h-5 bg-slate-200/70 rounded w-full" />
+                  <div className="h-4 sm:h-5 bg-slate-200/70 rounded w-5/6" />
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <div className="h-12 w-36 bg-slate-200/85 rounded-lg" />
+                  <div className="h-12 w-40 bg-slate-200/60 rounded-lg" />
+                </div>
               </div>
-            </div>
 
-            <div className="lg:col-span-6 min-w-0">
-              <div className="aspect-[16/10] lg:aspect-auto lg:h-full min-h-[210px] rounded-2xl overflow-hidden border border-slate-200 bg-white">
-                <SafeImage
-                  src={settings.heroImageUrl}
-                  alt={settings.heroHeadline}
-                  className="w-full h-full object-cover"
-                  fallbackLabel="Dhaka Art Nook Studio"
-                  priority
-                />
+              <div className="lg:col-span-6 min-w-0">
+                <div className="aspect-[16/10] lg:aspect-auto lg:h-full min-h-[210px] rounded-2xl border border-slate-200 bg-slate-200/70" />
               </div>
             </div>
-          </div>
+          ) : (
+            <div
+              className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-stretch"
+              data-testid="hero-banner-live"
+            >
+              <div className="lg:col-span-6 min-w-0 flex flex-col justify-center space-y-5">
+                <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#0F172A] leading-[1.12] text-balance">
+                  {settings.heroHeadline}
+                </h1>
+                <p className="text-sm sm:text-base text-[#64748B] leading-relaxed max-w-xl">
+                  {settings.heroSubtitle}
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onShopNow(settings.heroCtaCategory || 'all')}
+                    className="inline-flex items-center gap-2 px-6 py-3.5 bg-[#FF7A00] hover:bg-[#E06B00] text-white font-semibold text-sm sm:text-base rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>{settings.heroCtaText || 'Shop Now'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onShopNow('all')}
+                    className="inline-flex items-center gap-2 px-5 py-3.5 bg-white border border-slate-200 hover:border-[#00685B] text-[#0F172A] font-semibold text-sm sm:text-base rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Browse Catalog
+                  </button>
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 min-w-0">
+                <div className="aspect-[16/10] lg:aspect-auto lg:h-full min-h-[210px] rounded-2xl overflow-hidden border border-slate-200 bg-white">
+                  <SafeImage
+                    src={settings.heroImageUrl}
+                    alt={settings.heroHeadline}
+                    className="w-full h-full object-cover"
+                    fallbackLabel="Dhaka Art Nook Studio"
+                    priority
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

@@ -79,6 +79,7 @@ export function Header({
               alt="Dhaka Art Nook Logo"
               className="w-full h-full object-contain"
               fallbackLabel="DAN"
+              priority
             />
           </div>
           <span className="font-display font-extrabold text-base sm:text-lg tracking-tight whitespace-nowrap shrink-0">
