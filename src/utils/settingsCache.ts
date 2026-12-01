@@ -1,16 +1,29 @@
 import type { StorefrontSettings } from '../types';
 import { safeImageUrl } from './commerce';
 
-export const SETTINGS_STORAGE_KEY = 'dan_storefront_settings_v1';
+export const SETTINGS_STORAGE_KEY = 'dan_storefront_settings_v2';
 
 function pickString(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
 }
 
-function pickUrl(value: unknown, fallback: string): string {
+const LEGACY_LOGO_PATHS = new Set([
+  '/assets/aistudio/file_00000000c8a482118ed9f12bba7c7749_5b002f99.png',
+]);
+
+const LEGACY_HERO_PATHS = new Set([
+  '/src/assets/images/hero_craft_studio_1795693489737.jpg',
+]);
+
+function pickUrl(
+  value: unknown,
+  fallback: string,
+  legacyPaths?: Set<string>
+): string {
   if (typeof value !== 'string') return fallback;
   const trimmed = value.trim();
   if (!trimmed) return '';
+  if (legacyPaths?.has(trimmed)) return fallback;
   return safeImageUrl(trimmed);
 }
 
@@ -29,31 +42,59 @@ export function sanitizeStorefrontSettings(
   const obj = raw as Record<string, unknown>;
   const hasCoreField =
     typeof obj.heroHeadline === 'string' ||
+    typeof obj.heroTitle === 'string' ||
     typeof obj.heroImageUrl === 'string' ||
-    typeof obj.logoUrl === 'string';
+    typeof obj.logoUrl === 'string' ||
+    typeof obj.storeName === 'string';
   if (!hasCoreField) {
     return null;
   }
 
   return {
-    logoUrl: pickUrl(obj.logoUrl, fallback.logoUrl),
-    heroHeadline: pickString(obj.heroHeadline, fallback.heroHeadline).trim(),
+    storeName: pickString(obj.storeName, fallback.storeName ?? 'Dhaka Art Nook').trim(),
+    announcementText: pickString(
+      obj.announcementText,
+      fallback.announcementText ?? ''
+    ).trim(),
+    logoUrl: pickUrl(obj.logoUrl, fallback.logoUrl, LEGACY_LOGO_PATHS),
+    heroHeadline: pickString(
+      obj.heroHeadline ?? obj.heroTitle,
+      fallback.heroHeadline
+    ).trim(),
     heroSubtitle: pickString(obj.heroSubtitle, fallback.heroSubtitle).trim(),
-    heroImageUrl: pickUrl(obj.heroImageUrl, fallback.heroImageUrl),
+    heroImageUrl: pickUrl(
+      obj.heroImageUrl,
+      fallback.heroImageUrl,
+      LEGACY_HERO_PATHS
+    ),
     heroCtaText: pickString(obj.heroCtaText, fallback.heroCtaText).trim(),
     heroCtaCategory:
       pickString(obj.heroCtaCategory, fallback.heroCtaCategory ?? 'all').trim() ||
       'all',
     deliveryChargeInsideDhaka: pickNumber(
-      obj.deliveryChargeInsideDhaka,
+      obj.deliveryChargeInsideDhaka ?? obj.insideDhakaCharge,
       fallback.deliveryChargeInsideDhaka
     ),
     deliveryChargeOutsideDhaka: pickNumber(
-      obj.deliveryChargeOutsideDhaka,
+      obj.deliveryChargeOutsideDhaka ?? obj.outsideDhakaCharge,
       fallback.deliveryChargeOutsideDhaka
     ),
-    storePhone: pickString(obj.storePhone, fallback.storePhone).trim(),
-    storeAddress: pickString(obj.storeAddress, fallback.storeAddress).trim(),
+    freeDeliveryMinOrder: pickNumber(
+      obj.freeDeliveryMinOrder,
+      fallback.freeDeliveryMinOrder ?? 0
+    ),
+    storePhone: pickString(
+      obj.storePhone ?? obj.contactPhone,
+      fallback.storePhone
+    ).trim(),
+    whatsappNumber: pickString(
+      obj.whatsappNumber,
+      fallback.whatsappNumber ?? '8801626523338'
+    ).trim(),
+    storeAddress: pickString(
+      obj.storeAddress ?? obj.address,
+      fallback.storeAddress
+    ).trim(),
     instagramUrl: pickUrl(obj.instagramUrl, fallback.instagramUrl),
     aboutTitle: pickString(obj.aboutTitle, fallback.aboutTitle).trim(),
     aboutBody: pickString(obj.aboutBody, fallback.aboutBody).trim(),
@@ -133,37 +174,34 @@ export function shouldPreloadHeroImageSwap(
   return nextClean !== prevClean;
 }
 
-function decodeFirestoreValue(val: unknown): unknown {
-  if (!val || typeof val !== 'object') return undefined;
-  const v = val as Record<string, unknown>;
-  if (typeof v.stringValue === 'string') return v.stringValue;
-  if (typeof v.integerValue === 'string' || typeof v.integerValue === 'number') {
-    return Number(v.integerValue);
-  }
-  if (typeof v.doubleValue === 'number' || typeof v.doubleValue === 'string') {
-    return Number(v.doubleValue);
-  }
-  if (typeof v.booleanValue === 'boolean') return v.booleanValue;
-  return undefined;
-}
-
-export function parseFirestoreRestSettings(
-  docJson: unknown,
+export function parseFirestoreSettingsDoc(
+  docData: unknown,
   fallback: StorefrontSettings
 ): StorefrontSettings | null {
-  if (!docJson || typeof docJson !== 'object') return null;
-  const record = docJson as Record<string, unknown>;
-  if (!record.fields || typeof record.fields !== 'object') return null;
-
-  const fields = record.fields as Record<string, unknown>;
-  const decoded: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(fields)) {
-    const val = decodeFirestoreValue(value);
-    if (val !== undefined) {
-      decoded[key] = val;
-    }
+  if (!docData || typeof docData !== 'object' || Array.isArray(docData)) {
+    return null;
   }
-  return sanitizeStorefrontSettings(decoded, fallback);
+  const r = docData as Record<string, unknown>;
+  const normalized: Record<string, unknown> = {
+    storeName: r.storeName,
+    announcementText: r.announcementText,
+    logoUrl: r.logoUrl,
+    heroHeadline: r.heroHeadline ?? r.heroTitle,
+    heroSubtitle: r.heroSubtitle,
+    heroImageUrl: r.heroImageUrl,
+    heroCtaText: r.heroCtaText,
+    heroCtaCategory: r.heroCtaCategory,
+    deliveryChargeInsideDhaka: r.deliveryChargeInsideDhaka ?? r.insideDhakaCharge,
+    deliveryChargeOutsideDhaka: r.deliveryChargeOutsideDhaka ?? r.outsideDhakaCharge,
+    freeDeliveryMinOrder: r.freeDeliveryMinOrder,
+    storePhone: r.storePhone ?? r.contactPhone,
+    whatsappNumber: r.whatsappNumber,
+    storeAddress: r.storeAddress ?? r.address,
+    instagramUrl: r.instagramUrl,
+    aboutTitle: r.aboutTitle,
+    aboutBody: r.aboutBody,
+  };
+  return sanitizeStorefrontSettings(normalized, fallback);
 }
 
 export function preloadImageUrl(

@@ -5,9 +5,14 @@ import {
   calculateCouponDiscount,
   calculateOrderSummary,
   deductStockFromProduct,
+  filterAndSortProducts,
   formatBDT,
+  FREE_DELIVERY_THRESHOLD,
+  getCatalogMaxPrice,
   getEffectivePrice,
+  getFreeDeliveryProgress,
   getProductPricing,
+  getSearchSuggestions,
   getTotalProductStock,
   normalizePhone,
   resolveAuthoritativeOrder,
@@ -167,6 +172,10 @@ test('safeImageUrl blocks unsafe protocols, protocol-relative URLs, and malforme
   assert.equal(safeImageUrl('  https://cdn.example.com/resin.jpg  '), 'https://cdn.example.com/resin.jpg');
   assert.equal(safeImageUrl('http://localhost:3000/img.png'), 'http://localhost:3000/img.png');
   assert.equal(safeImageUrl('/src/assets/hero.png'), '/src/assets/hero.png');
+  assert.equal(
+    safeImageUrl('/src/assets/images/product_canvas_blockprint_1795693489747.jpg'),
+    '/src/assets/images/product_stretched_canvas_1795693491756.jpg'
+  );
 });
 
 test('slugifyId and getTotalProductStock handle edge cases cleanly', () => {
@@ -422,4 +431,117 @@ test('resolveAuthoritativeOrder rejects explicit removed variantId and deductSto
   assert.equal(updated.stock, 9);
   assert.ok(updated.stock < driftedProduct.stock);
 });
+
+test('free delivery threshold unlocks free delivery at or above BDT 2000', () => {
+  const below = getFreeDeliveryProgress(1450);
+  assert.equal(below.threshold, FREE_DELIVERY_THRESHOLD);
+  assert.equal(below.remaining, 550);
+  assert.equal(below.unlocked, false);
+  assert.equal(below.progressPercent, 73);
+
+  const unlocked = getFreeDeliveryProgress(2100);
+  assert.equal(unlocked.remaining, 0);
+  assert.equal(unlocked.unlocked, true);
+  assert.equal(unlocked.progressPercent, 100);
+
+  const freeOrder = calculateOrderSummary(
+    [
+      {
+        key: 'resin-1:v2',
+        productId: 'resin-1',
+        title: 'Resin',
+        image: '/img.jpg',
+        variantId: 'v2',
+        unitPrice: 1050,
+        regularPrice: 1200,
+        quantity: 2,
+        maxStock: 10,
+      },
+    ],
+    'outside_dhaka',
+    { deliveryChargeInsideDhaka: 80, deliveryChargeOutsideDhaka: 130 },
+    null
+  );
+  assert.equal(freeOrder.subtotal, 2100);
+  assert.equal(freeOrder.deliveryCharge, 0);
+  assert.equal(freeOrder.total, 2100);
+});
+
+test('filterAndSortProducts and getSearchSuggestions support category, BDT range, stock, and newest sort', () => {
+  const catalog: Product[] = [
+    {
+      ...sampleProduct,
+      id: 'p-1',
+      title: 'Acrylic Paint Set',
+      categoryId: 'cat-paints',
+      categoryName: 'Paints & Brushes',
+      description: 'Rich pigment acrylic paint set',
+      regularPrice: 650,
+      offerPrice: 600,
+      stock: 5,
+      featured: false,
+      variants: [],
+      createdAt: 1000,
+    },
+    {
+      ...sampleProduct,
+      id: 'p-2',
+      title: 'Epoxy Resin Pro',
+      categoryId: 'cat-resin',
+      categoryName: 'Resin & Molds',
+      regularPrice: 1200,
+      offerPrice: 950,
+      stock: 0,
+      featured: true,
+      variants: [],
+      createdAt: 2000,
+    },
+    {
+      ...sampleProduct,
+      id: 'p-3',
+      title: 'Resin Coaster Mold',
+      categoryId: 'cat-resin',
+      categoryName: 'Resin & Molds',
+      regularPrice: 450,
+      offerPrice: null,
+      stock: 8,
+      featured: false,
+      variants: [],
+      createdAt: 3000,
+    },
+  ];
+
+  assert.equal(getCatalogMaxPrice(catalog), 2500);
+
+  const inStockResin = filterAndSortProducts(catalog, {
+    categoryId: 'cat-resin',
+    searchQuery: '',
+    minPrice: 400,
+    maxPrice: 700,
+    inStockOnly: true,
+    sortBy: 'newest',
+  });
+  assert.deepEqual(
+    inStockResin.map((p) => p.id),
+    ['p-3']
+  );
+
+  const sortedByPriceDesc = filterAndSortProducts(catalog, {
+    categoryId: 'all',
+    searchQuery: '',
+    inStockOnly: false,
+    sortBy: 'price-desc',
+  });
+  assert.deepEqual(
+    sortedByPriceDesc.map((p) => p.id),
+    ['p-2', 'p-1', 'p-3']
+  );
+
+  const suggestions = getSearchSuggestions(catalog, 'resin');
+  assert.deepEqual(
+    suggestions.map((p) => p.id),
+    ['p-2', 'p-3']
+  );
+});
+
 

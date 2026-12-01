@@ -7,7 +7,6 @@ import {
   Star,
   Truck,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import type { Product, Review, StorefrontSettings } from '../types';
 import {
   formatBDT,
@@ -17,28 +16,24 @@ import {
 import {
   fetchProductReviews,
   submitProductReview,
-} from '../services/storeService';
+} from '../services/dbService';
 import { INITIAL_REVIEWS } from '../seedData';
 import { SafeImage } from './SafeImage';
 
 interface ProductDetailPageProps {
   product: Product;
   settings: StorefrontSettings;
-  currentUser: User | null;
   onBack: () => void;
   onAddToCart: (product: Product, variantId: string | undefined, qty: number) => void;
   onBuyNow: (product: Product, variantId: string | undefined, qty: number) => void;
-  onOpenAuth: () => void;
 }
 
 export function ProductDetailPage({
   product,
   settings,
-  currentUser,
   onBack,
   onAddToCart,
   onBuyNow,
-  onOpenAuth,
 }: ProductDetailPageProps) {
   const getDefaultVariantId = (prod: Product) =>
     (prod.variants.find((v) => v.stock > 0) ?? prod.variants[0])?.id;
@@ -52,6 +47,7 @@ export function ProductDetailPage({
   const [reviews, setReviews] = useState<Review[]>(() =>
     INITIAL_REVIEWS.filter((r) => r.productId === product.id)
   );
+  const [authorNameInput, setAuthorNameInput] = useState('');
   const [ratingInput, setRatingInput] = useState(5);
   const [commentInput, setCommentInput] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
@@ -95,28 +91,22 @@ export function ProductDetailPage({
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser) {
-      onOpenAuth();
-      return;
-    }
     if (commentInput.trim().length < 2) {
       setReviewNotice('Please write a short review before submitting.');
       return;
     }
     setSubmittingReview(true);
     setReviewNotice(null);
+    const cleanName = authorNameInput.trim() || 'Craft Lover';
     try {
       const created = await submitProductReview({
         productId: product.id,
-        userId: currentUser.uid,
-        authorName:
-          currentUser.displayName ||
-          currentUser.email?.split('@')[0] ||
-          'Customer',
+        authorName: cleanName,
         rating: ratingInput,
         comment: commentInput,
       });
       setReviews((prev) => [created, ...prev]);
+      setAuthorNameInput('');
       setCommentInput('');
       setRatingInput(5);
       setReviewNotice('Thank you! Your review has been published.');
@@ -124,7 +114,7 @@ export function ProductDetailPage({
       const raw = err instanceof Error ? err.message : '';
       setReviewNotice(
         raw.toLowerCase().includes('permission') || raw.toLowerCase().includes('missing')
-          ? 'Reviews can be submitted once the store catalog is published to Firestore.'
+          ? 'Reviews can be submitted once the store catalog is connected.'
           : raw || 'Unable to submit review right now.'
       );
     } finally {
@@ -137,7 +127,7 @@ export function ProductDetailPage({
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-2 text-sm font-semibold text-[#64748B] hover:text-[#00685B] transition-colors"
+        className="inline-flex items-center gap-2 text-sm font-semibold text-[#475569] hover:text-[#0B6E68] transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to Shop
@@ -147,14 +137,16 @@ export function ProductDetailPage({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Image Gallery */}
         <div className="lg:col-span-6 space-y-3">
-          <div className="aspect-[4/3] w-full rounded-2xl overflow-hidden bg-[#F8FAFC] border border-slate-200">
-            <SafeImage
-              src={product.images[selectedImageIdx] || product.images[0]}
-              alt={product.title}
-              className="w-full h-full object-cover"
-              fallbackLabel={product.title}
-              priority
-            />
+          <div className="aspect-[4/3] w-full rounded-2xl overflow-hidden bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] p-2">
+            <div className="w-full h-full rounded-xl overflow-hidden bg-white/75">
+              <SafeImage
+                src={product.images[selectedImageIdx] || product.images[0]}
+                alt={product.title}
+                className="w-full h-full object-cover"
+                fallbackLabel={product.title}
+                priority
+              />
+            </div>
           </div>
           {product.images.length > 1 && (
             <div className="flex items-center gap-3 overflow-x-auto pb-1">
@@ -163,10 +155,10 @@ export function ProductDetailPage({
                   key={`${imgUrl}-${idx}`}
                   type="button"
                   onClick={() => setSelectedImageIdx(idx)}
-                  className={`w-20 h-16 rounded-lg overflow-hidden border-2 shrink-0 transition-all ${
+                  className={`w-20 h-16 rounded-xl overflow-hidden border-2 shrink-0 transition-all ${
                     selectedImageIdx === idx
-                      ? 'border-[#00685B]'
-                      : 'border-slate-200 opacity-75 hover:opacity-100'
+                      ? 'border-[#0B6E68]'
+                      : 'border-white/80 opacity-75 hover:opacity-100'
                   }`}
                   aria-label={`View image ${idx + 1} of ${product.title}`}
                 >
@@ -183,13 +175,13 @@ export function ProductDetailPage({
         </div>
 
         {/* Contiguous Purchase Module */}
-        <div className="lg:col-span-6 space-y-6 bg-white border border-slate-200 rounded-2xl p-5 sm:p-7">
+        <div className="lg:col-span-6 space-y-6 bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 sm:p-7">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs font-medium text-[#64748B]">
               <span>{product.categoryName}</span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 text-[#0F172A]">
-                <Star className="w-3.5 h-3.5 fill-[#FF7A00] text-[#FF7A00]" />
+                <Star className="w-3.5 h-3.5 fill-[#E06D2B] text-[#E06D2B]" />
                 <span className="tabular-nums">{avgRating}</span>
                 <span className="text-[#64748B] tabular-nums">
                   ({reviews.length} reviews)
@@ -202,7 +194,7 @@ export function ProductDetailPage({
             </h1>
 
             <div className="flex items-baseline gap-3 pt-1">
-              <span className="font-display text-2xl sm:text-3xl font-extrabold text-[#00685B] tabular-nums">
+              <span className="font-display text-2xl sm:text-3xl font-extrabold text-[#0B6E68] tabular-nums">
                 {formatBDT(pricing.effectivePrice)}
               </span>
               {pricing.effectivePrice < pricing.regularPrice && (
@@ -210,7 +202,7 @@ export function ProductDetailPage({
                   <span className="text-base text-[#64748B] line-through tabular-nums">
                     {formatBDT(pricing.regularPrice)}
                   </span>
-                  <span className="text-xs font-bold text-[#FF7A00] tabular-nums">
+                  <span className="text-xs font-bold text-[#E06D2B] tabular-nums">
                     Save {discountPct}%
                   </span>
                 </>
@@ -219,7 +211,7 @@ export function ProductDetailPage({
 
             <p
               className={`text-sm font-semibold ${
-                isOutOfStock ? 'text-red-600' : 'text-[#00685B]'
+                isOutOfStock ? 'text-red-600' : 'text-[#0B6E68]'
               }`}
             >
               {isOutOfStock
@@ -247,12 +239,12 @@ export function ProductDetailPage({
                         setSelectedVariantId(variant.id);
                         setQuantity(1);
                       }}
-                      className={`px-3.5 py-2 rounded-lg text-sm font-medium border transition-colors ${
+                      className={`px-3.5 py-2 rounded-xl text-sm font-medium border transition-colors ${
                         selected
-                          ? 'bg-[#00685B] text-white border-[#00685B]'
+                          ? 'bg-[#0B6E68] text-white border-[#0B6E68]'
                           : vOut
-                            ? 'bg-slate-50 text-slate-400 border-slate-200'
-                            : 'bg-white text-[#0F172A] border-slate-200 hover:border-[#00685B]'
+                            ? 'bg-slate-50/70 text-slate-400 border-slate-200'
+                            : 'bg-white/80 text-[#0F172A] border-white/90 hover:border-[#0B6E68]'
                       }`}
                     >
                       {variant.label}
@@ -302,7 +294,7 @@ export function ProductDetailPage({
                 onClick={() =>
                   onAddToCart(product, selectedVariantId, quantity)
                 }
-                className="h-12 px-5 rounded-lg bg-[#00685B] hover:bg-[#005248] disabled:bg-slate-200 disabled:text-slate-500 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                className="h-12 px-5 rounded-xl bg-[#0B6E68] hover:bg-[#085550] disabled:bg-slate-200 disabled:text-slate-500 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span>{isOutOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
@@ -312,7 +304,7 @@ export function ProductDetailPage({
                 type="button"
                 disabled={isOutOfStock}
                 onClick={() => onBuyNow(product, selectedVariantId, quantity)}
-                className="h-12 px-5 rounded-lg bg-[#FF7A00] hover:bg-[#E06B00] disabled:bg-slate-200 disabled:text-slate-500 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                className="h-12 px-5 rounded-xl bg-[#E06D2B] hover:bg-[#C85B1E] disabled:bg-slate-200 disabled:text-slate-500 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <span>Order Now</span>
               </button>
@@ -320,15 +312,15 @@ export function ProductDetailPage({
           </div>
 
           {/* Description & Delivery Info */}
-          <div className="pt-4 border-t border-slate-100 space-y-3">
+          <div className="pt-4 border-t border-slate-200/70 space-y-3">
             <h2 className="font-display font-semibold text-base text-[#0F172A]">
               Product Details
             </h2>
-            <p className="text-sm text-[#64748B] leading-relaxed">
+            <p className="text-sm text-[#475569] leading-relaxed">
               {product.description}
             </p>
             <div className="flex items-start gap-2.5 pt-2 text-xs text-[#64748B]">
-              <Truck className="w-4 h-4 text-[#00685B] shrink-0 mt-0.5" />
+              <Truck className="w-4 h-4 text-[#0B6E68] shrink-0 mt-0.5" />
               <span>
                 Delivery: Inside Dhaka ৳ {settings.deliveryChargeInsideDhaka} ·
                 Outside Dhaka ৳ {settings.deliveryChargeOutsideDhaka}. Pay via Cash
@@ -340,12 +332,12 @@ export function ProductDetailPage({
       </div>
 
       {/* Customer Ratings & Reviews */}
-      <section className="border-t border-slate-200 pt-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <section className="border-t border-slate-200/70 pt-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-5 space-y-4">
           <h2 className="font-display text-xl font-bold text-[#0F172A]">
             Customer Reviews
           </h2>
-          <p className="text-sm text-[#64748B]">
+          <p className="text-sm text-[#475569]">
             Rated <span className="font-semibold text-[#0F172A] tabular-nums">{avgRating} / 5</span>{' '}
             based on <span className="tabular-nums">{reviews.length}</span> customer
             reviews.
@@ -353,7 +345,7 @@ export function ProductDetailPage({
 
           <form
             onSubmit={handleReviewSubmit}
-            className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5 space-y-4"
+            className="bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 space-y-4"
           >
             <h3 className="font-display font-semibold text-sm text-[#0F172A]">
               Write a Review
@@ -375,13 +367,30 @@ export function ProductDetailPage({
                     <Star
                       className={`w-5 h-5 ${
                         star <= ratingInput
-                          ? 'fill-[#FF7A00] text-[#FF7A00]'
+                          ? 'fill-[#E06D2B] text-[#E06D2B]'
                           : 'text-slate-300'
                       }`}
                     />
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="review-author"
+                className="block text-xs font-medium text-[#64748B] mb-1.5"
+              >
+                Your Name (Optional)
+              </label>
+              <input
+                id="review-author"
+                type="text"
+                value={authorNameInput}
+                onChange={(e) => setAuthorNameInput(e.target.value)}
+                placeholder="e.g. Nusrat Jahan"
+                className="w-full h-10 px-3 bg-white/85 border border-white/90 rounded-xl text-sm text-[#0F172A] focus:outline-none focus:border-[#0B6E68]"
+              />
             </div>
 
             <div>
@@ -397,38 +406,34 @@ export function ProductDetailPage({
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
                 placeholder="Share how this supply worked in your craft project..."
-                className="w-full p-3 bg-white border border-slate-200 rounded-lg text-sm text-[#0F172A] focus:outline-none focus:border-[#00685B]"
+                className="w-full p-3 bg-white/85 border border-white/90 rounded-xl text-sm text-[#0F172A] focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
 
             {reviewNotice && (
-              <p className="text-xs font-medium text-[#00685B]">{reviewNotice}</p>
+              <p className="text-xs font-medium text-[#0B6E68]">{reviewNotice}</p>
             )}
 
             <button
               type="submit"
               disabled={submittingReview}
-              className="px-4 py-2.5 bg-[#00685B] hover:bg-[#005248] text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+              className="px-4 py-2.5 bg-[#0B6E68] hover:bg-[#085550] text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-60"
             >
-              {currentUser
-                ? submittingReview
-                  ? 'Posting...'
-                  : 'Submit Review'
-                : 'Sign In to Review'}
+              {submittingReview ? 'Posting...' : 'Submit Review'}
             </button>
           </form>
         </div>
 
         <div className="lg:col-span-7 space-y-4">
           {reviews.length === 0 ? (
-            <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-6 text-sm text-[#64748B]">
+            <div className="bg-white/60 backdrop-blur-md border border-white/80 rounded-2xl p-6 text-sm text-[#64748B]">
               No reviews yet. Be the first maker to share feedback on this supply!
             </div>
           ) : (
             reviews.map((rev) => (
               <div
                 key={rev.id}
-                className="bg-white border border-slate-200 rounded-xl p-5 space-y-2"
+                className="bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 space-y-2"
               >
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-semibold text-sm text-[#0F172A]">
@@ -440,14 +445,14 @@ export function ProductDetailPage({
                         key={s}
                         className={`w-3.5 h-3.5 ${
                           s <= rev.rating
-                            ? 'fill-[#FF7A00] text-[#FF7A00]'
+                            ? 'fill-[#E06D2B] text-[#E06D2B]'
                             : 'text-slate-200'
                         }`}
                       />
                     ))}
                   </div>
                 </div>
-                <p className="text-sm text-[#64748B] leading-relaxed">
+                <p className="text-sm text-[#475569] leading-relaxed">
                   {rev.comment}
                 </p>
               </div>

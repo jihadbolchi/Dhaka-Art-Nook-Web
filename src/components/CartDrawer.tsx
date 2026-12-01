@@ -1,12 +1,19 @@
 import { useEffect } from 'react';
-import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, Truck, X } from 'lucide-react';
 import type { CartItem } from '../types';
-import { calculateCartSubtotal, formatBDT } from '../utils/commerce';
+import {
+  calculateCartSubtotal,
+  formatBDT,
+  getFreeDeliveryProgress,
+} from '../utils/commerce';
 import { SafeImage } from './SafeImage';
 
 interface CartDrawerProps {
   open: boolean;
   items: CartItem[];
+  freeDeliveryThreshold?: number;
+  insideDhakaCharge?: number;
+  outsideDhakaCharge?: number;
   onClose: () => void;
   onUpdateQty: (key: string, nextQty: number) => void;
   onRemoveItem: (key: string) => void;
@@ -16,6 +23,9 @@ interface CartDrawerProps {
 export function CartDrawer({
   open,
   items,
+  freeDeliveryThreshold = 0,
+  insideDhakaCharge = 80,
+  outsideDhakaCharge = 130,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -33,6 +43,11 @@ export function CartDrawer({
   if (!open) return null;
 
   const subtotal = calculateCartSubtotal(items);
+  const showFreeDeliveryBar = freeDeliveryThreshold > 0;
+  const deliveryProgress = getFreeDeliveryProgress(
+    subtotal,
+    showFreeDeliveryBar ? freeDeliveryThreshold : 1
+  );
 
   return (
     <div
@@ -47,7 +62,7 @@ export function CartDrawer({
       <div className="w-full max-w-md bg-white h-full flex flex-col shadow-2xl">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-[#00685B]" />
+            <ShoppingBag className="w-5 h-5 text-[#0B6E68]" />
             <h2 className="font-display font-bold text-lg text-[#0F172A]">
               Your Cart ({items.reduce((s, i) => s + i.quantity, 0)})
             </h2>
@@ -56,16 +71,69 @@ export function CartDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close cart"
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+            className="w-10 h-10 rounded-lg flex items-center justify-center text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
+        {/* Dynamic Delivery / Free Delivery Progress Bar */}
+        {items.length > 0 && showFreeDeliveryBar && (
+          <div className="px-5 py-3 bg-[#FDFBF7] border-b border-slate-200 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+              <span className="inline-flex items-center gap-1.5 text-[#0F172A]">
+                {deliveryProgress.unlocked ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#0B6E68] shrink-0" />
+                ) : (
+                  <Truck className="w-4 h-4 text-[#E06D2B] shrink-0" />
+                )}
+                {deliveryProgress.unlocked ? (
+                  <span className="text-[#0B6E68]">
+                    Free Delivery unlocked on this order!
+                  </span>
+                ) : (
+                  <span>
+                    Add{' '}
+                    <span className="text-[#E06D2B] tabular-nums">
+                      {formatBDT(deliveryProgress.remaining)}
+                    </span>{' '}
+                    more for Free Delivery
+                  </span>
+                )}
+              </span>
+              <span className="text-[11px] text-[#64748B] tabular-nums shrink-0">
+                {deliveryProgress.progressPercent}%
+              </span>
+            </div>
+            <div
+              className="h-2 w-full rounded-full bg-slate-200 overflow-hidden"
+              role="progressbar"
+              aria-valuenow={deliveryProgress.progressPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Free delivery progress"
+            >
+              <div
+                className="h-full bg-[#0B6E68] transition-all duration-300"
+                style={{ width: `${deliveryProgress.progressPercent}%` }}
+              />
+            </div>
+          </div>
+        )}
+        {items.length > 0 && !showFreeDeliveryBar && (
+          <div className="px-5 py-2.5 bg-[#FDFBF7] border-b border-slate-200 flex items-center gap-2 text-xs font-medium text-[#475569]">
+            <Truck className="w-4 h-4 text-[#0B6E68] shrink-0" />
+            <span>
+              Delivery: Inside Dhaka {formatBDT(insideDhakaCharge)} · Outside Dhaka{' '}
+              {formatBDT(outsideDhakaCharge)}
+            </span>
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-3">
-              <div className="w-14 h-14 rounded-full bg-[#F8FAFC] border border-slate-200 flex items-center justify-center text-[#64748B]">
+              <div className="w-14 h-14 rounded-full bg-[#F5EFE6] border border-slate-200 flex items-center justify-center text-[#64748B]">
                 <ShoppingBag className="w-6 h-6" />
               </div>
               <p className="font-display font-semibold text-base text-[#0F172A]">
@@ -77,7 +145,7 @@ export function CartDrawer({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 bg-[#00685B] text-white text-sm font-semibold rounded-lg hover:bg-[#005248] transition-colors"
+                className="px-4 py-2.5 bg-[#0B6E68] text-white text-sm font-semibold rounded-xl hover:bg-[#085550] transition-colors"
               >
                 Continue Shopping
               </button>
@@ -106,7 +174,7 @@ export function CartDrawer({
                         type="button"
                         onClick={() => onRemoveItem(item.key)}
                         aria-label={`Remove ${item.title} from cart`}
-                        className="text-slate-400 hover:text-red-600 p-1 shrink-0"
+                        className="text-slate-400 hover:text-red-600 p-1.5 shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -124,11 +192,11 @@ export function CartDrawer({
                         type="button"
                         onClick={() => onUpdateQty(item.key, item.quantity - 1)}
                         aria-label={`Decrease quantity for ${item.title}`}
-                        className="w-7 h-7 flex items-center justify-center text-[#0F172A]"
+                        className="w-8 h-8 flex items-center justify-center text-[#0F172A]"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
-                      <span className="w-7 text-center text-xs font-semibold tabular-nums">
+                      <span className="w-8 text-center text-xs font-semibold tabular-nums">
                         {item.quantity}
                       </span>
                       <button
@@ -136,13 +204,13 @@ export function CartDrawer({
                         disabled={item.quantity >= item.maxStock}
                         onClick={() => onUpdateQty(item.key, item.quantity + 1)}
                         aria-label={`Increase quantity for ${item.title}`}
-                        className="w-7 h-7 flex items-center justify-center text-[#0F172A] disabled:opacity-40"
+                        className="w-8 h-8 flex items-center justify-center text-[#0F172A] disabled:opacity-40"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
 
-                    <span className="font-display font-bold text-sm text-[#00685B] tabular-nums">
+                    <span className="font-display font-bold text-sm text-[#0B6E68] tabular-nums">
                       {formatBDT(item.unitPrice * item.quantity)}
                     </span>
                   </div>
@@ -153,7 +221,7 @@ export function CartDrawer({
         </div>
 
         {items.length > 0 && (
-          <div className="p-5 border-t border-slate-200 bg-[#F8FAFC] space-y-4">
+          <div className="p-5 border-t border-slate-200 bg-[#FDFBF7] space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium text-[#64748B]">Subtotal</span>
               <span className="font-display font-bold text-xl text-[#0F172A] tabular-nums">
@@ -163,7 +231,7 @@ export function CartDrawer({
             <button
               type="button"
               onClick={onProceedToCheckout}
-              className="w-full h-12 bg-[#FF7A00] hover:bg-[#E06B00] text-white font-semibold text-sm rounded-lg transition-colors"
+              className="w-full h-12 bg-[#E06D2B] hover:bg-[#C85B1E] text-white font-semibold text-sm rounded-xl transition-colors"
             >
               Proceed to Checkout
             </button>

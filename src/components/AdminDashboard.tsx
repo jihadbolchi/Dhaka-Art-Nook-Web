@@ -1,22 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   BarChart3,
-  Check,
   CreditCard,
-  Download,
+  ExternalLink,
   FolderTree,
-  Mail,
+  LogOut,
+  Menu,
   Package,
+  RefreshCw,
+  Search,
   Settings,
-  Shield,
+  ShieldCheck,
   ShoppingBag,
   Tag,
+  Users,
   X,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
+import { INITIAL_COUPONS } from '../seedData';
 import type {
-  AdminUser,
   Category,
   ContactMessage,
   Coupon,
@@ -28,643 +31,681 @@ import type {
   StorefrontSettings,
 } from '../types';
 import {
-  formatBDT,
-  getTotalProductStock,
-  isMasterAdminEmail,
-} from '../utils/commerce';
+  collectLowStockAlerts,
+  type LowStockAlertItem,
+} from '../utils/adminAnalytics';
 import {
-  fetchAdminUsersMaster,
+  ensureAdminFirebaseSession,
   fetchAllOrdersAdmin,
   fetchContactMessagesAdmin,
   fetchCouponsAdmin,
   fetchPaymentMethods,
+  saveProductAdmin,
   seedFirestoreIfEmpty,
+  signInAdminWithGoogleFallback,
   updateContactMessageStatusAdmin,
   updateOrderAdmin,
-} from '../services/storeService';
+} from '../services/dbService';
+import { AdminOverviewPanel } from './admin/AdminOverviewPanel';
+import { AdminOrdersPanel } from './admin/AdminOrdersPanel';
 import { AdminProductsPanel } from './admin/AdminProductsPanel';
+import { AdminCustomersPanel } from './admin/AdminCustomersPanel';
 import {
   AdminCategoriesPanel,
   AdminCouponsPanel,
   AdminPaymentsPanel,
-  AdminRolesPanel,
   AdminSettingsPanel,
 } from './admin/AdminCatalogConfigPanels';
 
 interface AdminDashboardProps {
-  currentUser: User;
   products: Product[];
   categories: Category[];
   paymentMethods: PaymentMethod[];
   settings: StorefrontSettings;
+  authWarning?: string | null;
+  onAuthWarningChange?: (warning: string | null) => void;
   onProductsChanged: (next: Product[]) => void;
   onCategoriesChanged: (next: Category[]) => void;
   onPaymentsChanged: (next: PaymentMethod[]) => void;
   onSettingsChanged: (next: StorefrontSettings) => void;
   onDownloadReceipt: (order: Order) => void;
+  onViewLiveSite: () => void;
+  onLogout: () => void;
 }
 
-type AdminTab =
+type AdminSection =
   | 'overview'
   | 'orders'
   | 'products'
+  | 'customers'
   | 'categories'
   | 'coupons'
   | 'payments'
-  | 'settings'
-  | 'roles';
+  | 'settings';
 
-const ORDER_STATUSES: OrderStatus[] = [
-  'Pending Approval',
-  'Confirmed',
-  'Packaged',
-  'Shipped',
-  'Delivered',
-  'Cancelled',
-];
+interface SidebarGroup {
+  heading: string;
+  items: {
+    id: AdminSection;
+    label: string;
+    icon: React.ReactNode;
+    badge?: number;
+    badgeTone?: 'amber' | 'teal';
+  }[];
+}
 
 export function AdminDashboard({
-  currentUser,
   products,
   categories,
   paymentMethods,
   settings,
+  authWarning,
+  onAuthWarningChange,
   onProductsChanged,
   onCategoriesChanged,
   onPaymentsChanged,
   onSettingsChanged,
   onDownloadReceipt,
+  onViewLiveSite,
+  onLogout,
 }: AdminDashboardProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [activeSection, setActiveSection] = useState<AdminSection>('overview');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState('');
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
-  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
-  const [orderFilter, setOrderFilter] = useState<string>('all');
+  const [authBusy, setAuthBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const isMaster = isMasterAdminEmail(currentUser.email);
+  const mountedRef = useRef(true);
+  const onPaymentsChangedRef = useRef(onPaymentsChanged);
+  const onAuthWarningChangeRef = useRef(onAuthWarningChange);
 
   useEffect(() => {
-    let active = true;
-    const load = async () => {
-      setLoading(true);
-      setActionError(null);
-      try {
-        await seedFirestoreIfEmpty();
-        const [ordList, couponList, msgList, allPmList] = await Promise.all([
+    onPaymentsChangedRef.current = onPaymentsChanged;
+  }, [onPaymentsChanged]);
+
+  useEffect(() => {
+    onAuthWarningChangeRef.current = onAuthWarningChange;
+  }, [onAuthWarningChange]);
+
+  const loadAdminData = useCallback(async () => {
+    setLoading(true);
+    setActionError(null);
+    try {
+      const authSession = await ensureAdminFirebaseSession();
+      if (!mountedRef.current) return;
+
+      if (!authSession.ok) {
+        onAuthWarningChangeRef.current?.(
+          authSession.message ||
+            'Firebase Anonymous Authentication must be enabled in Firebase Console (or sign in with Google) to load coupons, contact messages, and save admin edits.'
+        );
+        const [ordRes, pmRes] = await Promise.allSettled([
           fetchAllOrdersAdmin(),
-          fetchCouponsAdmin(),
-          fetchContactMessagesAdmin(),
           fetchPaymentMethods(true),
         ]);
-        if (!active) return;
-        setOrders(ordList);
-        setCoupons(couponList);
-        setMessages(msgList);
-        onPaymentsChanged(allPmList);
-
-        if (isMasterAdminEmail(currentUser.email)) {
-          const adminsList = await fetchAdminUsersMaster();
-          if (active) setAdminUsers(adminsList);
-        }
-      } catch (err) {
-        if (active) {
-          setActionError(
-            err instanceof Error
-              ? err.message
-              : 'Some admin records could not be loaded from Firestore.'
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
+        if (!mountedRef.current) return;
+        if (ordRes.status === 'fulfilled') setOrders(ordRes.value);
+        if (pmRes.status === 'fulfilled') onPaymentsChangedRef.current(pmRes.value);
+        setCoupons((prev) => (prev.length > 0 ? prev : INITIAL_COUPONS));
+        setMessages([]);
+        return;
       }
-    };
-    load();
-    return () => {
-      active = false;
-    };
-  }, [currentUser.email]);
 
-  const totalRevenue = orders
-    .filter((o) => o.status !== 'Cancelled')
-    .reduce((sum, o) => sum + o.total, 0);
-  const pendingOrdersCount = orders.filter(
-    (o) => o.status === 'Pending Approval'
-  ).length;
-  const outOfStockProducts = products.filter(
-    (p) => getTotalProductStock(p) === 0
+      onAuthWarningChangeRef.current?.(null);
+      await seedFirestoreIfEmpty();
+      const results = await Promise.allSettled([
+        fetchAllOrdersAdmin(),
+        fetchCouponsAdmin(),
+        fetchContactMessagesAdmin(),
+        fetchPaymentMethods(true),
+      ]);
+      if (!mountedRef.current) return;
+
+      const [ordRes, couponRes, msgRes, pmRes] = results;
+      if (ordRes.status === 'fulfilled') setOrders(ordRes.value);
+      if (couponRes.status === 'fulfilled') setCoupons(couponRes.value);
+      if (msgRes.status === 'fulfilled') setMessages(msgRes.value);
+      if (pmRes.status === 'fulfilled') onPaymentsChangedRef.current(pmRes.value);
+
+      const firstRejection = results.find(
+        (r): r is PromiseRejectedResult => r.status === 'rejected'
+      );
+      if (firstRejection) {
+        const raw =
+          firstRejection.reason instanceof Error
+            ? firstRejection.reason.message
+            : String(firstRejection.reason);
+        let clean = raw;
+        if (raw.trim().startsWith('{')) {
+          try {
+            const parsed = JSON.parse(raw) as { error?: string };
+            if (parsed.error) clean = parsed.error;
+          } catch {
+            // Keep raw string
+          }
+        }
+        setActionError(clean || 'Some admin records could not be loaded.');
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : 'Some admin records could not be loaded.'
+        );
+      }
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void loadAdminData();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [loadAdminData]);
+
+  const handleRetryFirebaseAuth = async () => {
+    setAuthBusy(true);
+    setActionError(null);
+    try {
+      await loadAdminData();
+    } finally {
+      if (mountedRef.current) setAuthBusy(false);
+    }
+  };
+
+  const handleGoogleFallbackSignIn = async () => {
+    setAuthBusy(true);
+    setActionError(null);
+    try {
+      const res = await signInAdminWithGoogleFallback();
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        onAuthWarningChangeRef.current?.(null);
+        await loadAdminData();
+      } else {
+        setActionError(res.message || 'Google sign-in could not be completed.');
+      }
+    } finally {
+      if (mountedRef.current) setAuthBusy(false);
+    }
+  };
+
+  const pendingOrdersCount = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          o.status === 'Pending Approval' ||
+          (o.paymentStatus === 'Pending Verification' && o.status !== 'Cancelled')
+      ).length,
+    [orders]
   );
+
+  const lowStockCount = useMemo(
+    () => collectLowStockAlerts(products, 5).length,
+    [products]
+  );
+
+  const sidebarGroups: SidebarGroup[] = [
+    {
+      heading: 'Store',
+      items: [
+        {
+          id: 'overview',
+          label: 'Overview & Analytics',
+          icon: <BarChart3 className="w-4 h-4" />,
+        },
+        {
+          id: 'orders',
+          label: 'Orders & Courier',
+          icon: <Package className="w-4 h-4" />,
+          badge: pendingOrdersCount > 0 ? pendingOrdersCount : undefined,
+          badgeTone: 'amber',
+        },
+        {
+          id: 'products',
+          label: 'Products & Matrix',
+          icon: <ShoppingBag className="w-4 h-4" />,
+          badge: lowStockCount > 0 ? lowStockCount : undefined,
+          badgeTone: 'amber',
+        },
+        {
+          id: 'customers',
+          label: 'Customers',
+          icon: <Users className="w-4 h-4" />,
+        },
+      ],
+    },
+    {
+      heading: 'Catalog & Checkout',
+      items: [
+        {
+          id: 'categories',
+          label: 'Categories',
+          icon: <FolderTree className="w-4 h-4" />,
+        },
+        {
+          id: 'coupons',
+          label: 'Coupons & Discounts',
+          icon: <Tag className="w-4 h-4" />,
+        },
+        {
+          id: 'payments',
+          label: 'Payment Methods',
+          icon: <CreditCard className="w-4 h-4" />,
+        },
+      ],
+    },
+    {
+      heading: 'System',
+      items: [
+        {
+          id: 'settings',
+          label: 'Storefront CMS & Security',
+          icon: <Settings className="w-4 h-4" />,
+        },
+      ],
+    },
+  ];
 
   const handleOrderUpdate = async (
     order: Order,
-    status: OrderStatus,
-    paymentStatus: PaymentStatus
+    updates: {
+      status: OrderStatus;
+      paymentStatus: PaymentStatus;
+      adminNote?: string;
+      courierTrackingCode?: string;
+    }
   ) => {
     setActionError(null);
     try {
-      await updateOrderAdmin(order, { status, paymentStatus });
+      await updateOrderAdmin(order, updates);
       setOrders((prev) =>
         prev.map((o) =>
-          o.id === order.id ? { ...o, status, paymentStatus } : o
+          o.id === order.id
+            ? {
+                ...o,
+                status: updates.status,
+                paymentStatus: updates.paymentStatus,
+                paymentVerified: updates.paymentStatus === 'Verified',
+                adminNote: updates.adminNote ?? o.adminNote,
+                courierTrackingCode:
+                  updates.courierTrackingCode ?? o.courierTrackingCode,
+              }
+            : o
         )
+      );
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Failed to update order.';
+      let clean = raw;
+      if (raw.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw) as { error?: string };
+          if (parsed.error) clean = parsed.error;
+        } catch {
+          // keep raw
+        }
+      }
+      setActionError(clean);
+    }
+  };
+
+  const handleQuickAdjustStock = async (
+    alertItem: LowStockAlertItem,
+    delta: number
+  ) => {
+    const target = products.find((p) => p.id === alertItem.productId);
+    if (!target) return;
+    setActionError(null);
+
+    let updatedProduct: Product;
+    if (alertItem.variantId && target.variants.length > 0) {
+      const nextVariants = target.variants.map((v) =>
+        v.id === alertItem.variantId
+          ? { ...v, stock: Math.max(0, (Number(v.stock) || 0) + delta) }
+          : v
+      );
+      updatedProduct = {
+        ...target,
+        variants: nextVariants,
+        stock: nextVariants.reduce((sum, v) => sum + v.stock, 0),
+      };
+    } else {
+      updatedProduct = {
+        ...target,
+        stock: Math.max(0, (Number(target.stock) || 0) + delta),
+      };
+    }
+
+    try {
+      await saveProductAdmin(updatedProduct, false);
+      onProductsChanged(
+        products.map((p) => (p.id === target.id ? updatedProduct : p))
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to adjust stock.'
+      );
+    }
+  };
+
+  const handleToggleMessageStatus = async (msg: ContactMessage) => {
+    const nextStatus = msg.status === 'Unread' ? 'Resolved' : 'Unread';
+    setActionError(null);
+    try {
+      await updateContactMessageStatusAdmin(msg.id, nextStatus);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, status: nextStatus } : m))
       );
     } catch (err) {
       setActionError(
         err instanceof Error
           ? err.message
-          : 'Failed to update order status in Firestore.'
+          : 'Failed to update contact message status.'
       );
     }
   };
 
-  const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: 'Overview', icon: <BarChart3 className="w-4 h-4" /> },
-    { id: 'orders', label: 'Orders', icon: <Package className="w-4 h-4" /> },
-    { id: 'products', label: 'Products', icon: <ShoppingBag className="w-4 h-4" /> },
-    { id: 'categories', label: 'Categories', icon: <FolderTree className="w-4 h-4" /> },
-    { id: 'coupons', label: 'Coupons', icon: <Tag className="w-4 h-4" /> },
-    { id: 'payments', label: 'Payments', icon: <CreditCard className="w-4 h-4" /> },
-    { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
-    ...(isMaster
-      ? [{ id: 'roles' as const, label: 'Admins', icon: <Shield className="w-4 h-4" /> }]
-      : []),
-  ];
-
-  const filteredOrders =
-    orderFilter === 'all'
-      ? orders
-      : orders.filter((o) => o.status === orderFilter);
-
-  return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A]">
-            Dhaka Art Nook Admin
-          </h1>
-          <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
-            Signed in as {currentUser.email}
-            {isMasterAdminEmail(currentUser.email) ? ' · Master Admin' : ''}
-          </p>
-        </div>
-      </div>
-
-      {/* Horizontal Scrollable Admin Tabs */}
-      <div
-        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
-        role="tablist"
-        aria-label="Admin dashboard modules"
-      >
-        {tabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                active
-                  ? 'bg-[#00685B] text-white'
-                  : 'bg-[#F8FAFC] text-[#64748B] border border-slate-200 hover:text-[#0F172A]'
-              }`}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {actionError && (
-        <div
-          role="alert"
-          className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-3 text-xs font-medium text-red-700"
-        >
-          <span className="break-words">{actionError}</span>
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full justify-between gap-6">
+      <div className="space-y-5">
+        <div className="flex items-center justify-between gap-2 px-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#0B6E68] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display font-extrabold text-sm text-[#0F172A] truncate">
+                Dhaka Art Nook
+              </p>
+              <p className="text-[11px] font-medium text-[#64748B]">
+                Master Admin
+              </p>
+            </div>
+          </div>
           <button
             type="button"
-            onClick={() => setActionError(null)}
-            aria-label="Dismiss error"
-            className="p-1 hover:bg-red-100 rounded"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close admin sidebar"
+            className="lg:hidden p-1.5 rounded-lg text-[#64748B] hover:bg-white/80"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
-      )}
 
-      {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((n) => (
-            <div
-              key={n}
-              className="h-28 bg-[#F8FAFC] border border-slate-200 rounded-xl animate-pulse"
-            />
-          ))}
-        </div>
-      ) : (
-        <>
-          {/* 1. Overview & Analytics */}
-          {activeTab === 'overview' && (
-            <div className="space-y-8">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-1">
-                  <span className="text-xs font-medium text-[#64748B]">
-                    Total Revenue
-                  </span>
-                  <p className="font-display text-2xl font-extrabold text-[#00685B] tabular-nums">
-                    {formatBDT(totalRevenue)}
-                  </p>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-1">
-                  <span className="text-xs font-medium text-[#64748B]">
-                    Total Orders
-                  </span>
-                  <p className="font-display text-2xl font-extrabold text-[#0F172A] tabular-nums">
-                    {orders.length}
-                  </p>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-1">
-                  <span className="text-xs font-medium text-[#64748B]">
-                    Pending Orders
-                  </span>
-                  <p className="font-display text-2xl font-extrabold text-[#FF7A00] tabular-nums">
-                    {pendingOrdersCount}
-                  </p>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-1">
-                  <span className="text-xs font-medium text-[#64748B]">
-                    Out-of-Stock Alerts
-                  </span>
-                  <p className="font-display text-2xl font-extrabold text-red-600 tabular-nums">
-                    {outOfStockProducts.length}
-                  </p>
-                </div>
-              </div>
-
-              {outOfStockProducts.length > 0 && (
-                <div className="bg-red-50 border border-red-200 rounded-xl p-4 space-y-2">
-                  <div className="flex items-center gap-2 text-sm font-bold text-red-700">
-                    <AlertTriangle className="w-4 h-4" />
-                    <span>Out of Stock Products</span>
-                  </div>
-                  <p className="text-xs text-red-700">
-                    {outOfStockProducts.map((p) => p.title).join(', ')}
-                  </p>
-                </div>
-              )}
-
-              {/* Recent Orders */}
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                  <h2 className="font-display font-bold text-base text-[#0F172A]">
-                    Recent Orders
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('orders')}
-                    className="text-xs font-semibold text-[#00685B] hover:underline"
-                  >
-                    Manage All Orders
-                  </button>
-                </div>
-                {orders.length === 0 ? (
-                  <p className="p-6 text-sm text-[#64748B]">
-                    No customer orders placed yet.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-[#F8FAFC] text-xs text-[#64748B] border-b border-slate-200">
-                        <tr>
-                          <th className="py-3 px-4 font-semibold">Tracking</th>
-                          <th className="py-3 px-4 font-semibold">Customer</th>
-                          <th className="py-3 px-4 font-semibold">Payment</th>
-                          <th className="py-3 px-4 font-semibold">Status</th>
-                          <th className="py-3 px-4 font-semibold text-right">
-                            Total
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {orders.slice(0, 6).map((o) => (
-                          <tr key={o.id}>
-                            <td className="py-3 px-4 font-mono font-semibold text-[#00685B]">
-                              {o.trackingCode}
-                            </td>
-                            <td className="py-3 px-4">
-                              <p className="font-medium text-[#0F172A]">
-                                {o.customerName}
-                              </p>
-                              <p className="text-xs text-[#64748B] tabular-nums">
-                                {o.customerPhone}
-                              </p>
-                            </td>
-                            <td className="py-3 px-4 text-xs">
-                              {o.paymentMethodName} ({o.paymentStatus})
-                            </td>
-                            <td className="py-3 px-4 text-xs font-semibold">
-                              {o.status}
-                            </td>
-                            <td className="py-3 px-4 text-right font-semibold tabular-nums">
-                              {formatBDT(o.total)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {/* Contact Inquiries */}
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-[#00685B]" />
-                  <h2 className="font-display font-bold text-base text-[#0F172A]">
-                    Customer Contact Messages ({messages.length})
-                  </h2>
-                </div>
-                {messages.length === 0 ? (
-                  <p className="p-6 text-sm text-[#64748B]">
-                    No contact messages received yet.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {messages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1">
-                          <p className="font-semibold text-sm text-[#0F172A]">
-                            {msg.name} ·{' '}
-                            <span className="text-[#00685B] tabular-nums">
-                              {msg.phone}
-                            </span>
-                            {msg.subject ? ` · ${msg.subject}` : ''}
-                          </p>
-                          <p className="text-xs text-[#64748B]">{msg.message}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const nextStatus =
-                              msg.status === 'Unread' ? 'Resolved' : 'Unread';
-                            setActionError(null);
-                            try {
-                              await updateContactMessageStatusAdmin(
-                                msg.id,
-                                nextStatus
-                              );
-                              setMessages((prev) =>
-                                prev.map((m) =>
-                                  m.id === msg.id
-                                    ? { ...m, status: nextStatus }
-                                    : m
-                                )
-                              );
-                            } catch (err) {
-                              setActionError(
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Failed to update contact message status.'
-                              );
-                            }
-                          }}
-                          className={`px-3 py-1 rounded-md text-xs font-semibold shrink-0 ${
-                            msg.status === 'Resolved'
-                              ? 'bg-[#00685B]/10 text-[#00685B]'
-                              : 'bg-[#FF7A00]/15 text-[#FF7A00]'
+        <nav className="space-y-4" aria-label="Admin sidebar navigation">
+          {sidebarGroups.map((group) => (
+            <div key={group.heading} className="space-y-1">
+              <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                {group.heading}
+              </p>
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const active = activeSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveSection(item.id);
+                        setMobileNavOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                        active
+                          ? 'bg-[#0B6E68] text-white shadow-xs'
+                          : 'text-[#475569] hover:bg-white/75 hover:text-[#0F172A]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {item.icon}
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge !== undefined && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[#E06D2B]/15 text-[#E06D2B]'
                           }`}
                         >
-                          {msg.status}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
+          ))}
+        </nav>
+      </div>
+
+      <div className="bg-white/60 border border-white/80 rounded-xl p-3 space-y-1.5">
+        <p className="text-[11px] font-semibold text-[#0F172A]">
+          Catalog Footprint
+        </p>
+        <p className="text-[11px] text-[#64748B] tabular-nums">
+          {products.length} products · {categories.length} categories
+        </p>
+      </div>
+    </div>
+  );
+
+  return (
+    <main className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-6">
+      <div className="flex flex-col lg:flex-row gap-5 items-start">
+        {/* Desktop Sticky Frosted Glass Left Sidebar */}
+        <aside className="hidden lg:block w-64 shrink-0 sticky top-24 bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-4">
+          {renderSidebarContent()}
+        </aside>
+
+        {/* Mobile Collapsible Drawer */}
+        {mobileNavOpen &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div className="fixed inset-0 z-[60] lg:hidden flex">
+              <div
+                className="fixed inset-0 bg-[#0F172A]/45 backdrop-blur-xs"
+                onClick={() => setMobileNavOpen(false)}
+              />
+              <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-[#FDFBF7]/95 backdrop-blur-xl border-r border-white/80 p-4 overflow-y-auto shadow-2xl">
+                {renderSidebarContent()}
+              </aside>
+            </div>,
+            document.body
           )}
 
-          {/* 2. Order & Payment Management */}
-          {activeTab === 'orders' && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display font-bold text-xl text-[#0F172A]">
-                  Orders &amp; Payment Verification
-                </h2>
-                <select
-                  value={orderFilter}
-                  onChange={(e) => setOrderFilter(e.target.value)}
-                  aria-label="Filter orders by status"
-                  className="h-10 px-3 bg-white border border-slate-200 rounded-lg text-sm"
+        {/* Right Workspace: Sticky Top Header + Active Section */}
+        <div className="flex-1 min-w-0 w-full space-y-5">
+          {/* Sticky Top Bar */}
+          <header className="sticky top-20 z-20 bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open admin menu"
+                className="lg:hidden p-2 rounded-xl bg-white/80 border border-slate-200 text-[#0F172A] shrink-0"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={globalSearch}
+                  onChange={(e) => setGlobalSearch(e.target.value)}
+                  placeholder="Search orders, products, customers..."
+                  aria-label="Global admin search"
+                  className="w-full h-10 pl-9 pr-3 bg-white/90 border border-slate-200/80 rounded-xl text-xs sm:text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onViewLiveSite}
+                className="inline-flex items-center gap-1.5 px-3.5 h-10 rounded-xl bg-white/85 border border-slate-200 hover:border-[#0B6E68] text-xs font-semibold text-[#0B6E68] whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>View Live Site</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 px-3.5 h-10 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-semibold text-red-700 whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Optional Firebase Auth Setup Notice */}
+          {authWarning && (
+            <div
+              role="status"
+              className="bg-[#E06D2B]/10 border border-[#E06D2B]/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#0F172A]"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-4 h-4 text-[#E06D2B] shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold text-[#0F172A]">
+                    Firebase Session Required for Coupons, Inbox & Persistent Writes
+                  </p>
+                  <p className="text-[#475569] leading-relaxed">
+                    {authWarning} Open Firebase Console → Authentication → Sign-in method → enable <strong>Anonymous</strong>, or connect instantly with Google.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 pl-7 sm:pl-0">
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleRetryFirebaseAuth}
+                  className="inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-white/85 hover:bg-white border border-slate-200 text-xs font-semibold text-[#0F172A] disabled:opacity-50"
                 >
-                  <option value="all">All Statuses</option>
-                  {ORDER_STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
+                  <RefreshCw className={`w-3.5 h-3.5 ${authBusy ? 'animate-spin' : ''}`} />
+                  <span>Retry Connection</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleGoogleFallbackSignIn}
+                  className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-xl bg-[#0B6E68] hover:bg-[#085550] text-white text-xs font-semibold shadow-xs disabled:opacity-50"
+                >
+                  <span>Connect with Google</span>
+                </button>
               </div>
-
-              {filteredOrders.length === 0 ? (
-                <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-8 text-center text-sm text-[#64748B]">
-                  No orders in this status.
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {filteredOrders.map((order) => (
-                    <article
-                      key={order.id}
-                      className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-                    >
-                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-3">
-                            <span className="font-mono font-bold text-base text-[#00685B]">
-                              {order.trackingCode}
-                            </span>
-                            <span className="text-xs font-semibold text-[#64748B]">
-                              {order.deliveryZone === 'inside_dhaka'
-                                ? 'Inside Dhaka'
-                                : 'Outside Dhaka'}
-                            </span>
-                          </div>
-                          <p className="text-sm font-semibold text-[#0F172A]">
-                            {order.customerName} ·{' '}
-                            <span className="tabular-nums">
-                              {order.customerPhone}
-                            </span>
-                          </p>
-                          <p className="text-xs text-[#64748B]">
-                            {order.deliveryAddress}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            value={order.status}
-                            onChange={(e) =>
-                              handleOrderUpdate(
-                                order,
-                                e.target.value as OrderStatus,
-                                order.paymentStatus
-                              )
-                            }
-                            aria-label={`Order status for ${order.trackingCode}`}
-                            className="h-9 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-xs font-semibold"
-                          >
-                            {ORDER_STATUSES.map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
-
-                          <button
-                            type="button"
-                            onClick={() => onDownloadReceipt(order)}
-                            className="inline-flex items-center gap-1.5 px-3 h-9 bg-[#F8FAFC] border border-slate-200 hover:border-[#00685B] rounded-lg text-xs font-semibold text-[#0F172A]"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            Invoice
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Payment Proof & Verification */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F8FAFC] border border-slate-200 rounded-lg p-3.5 text-xs">
-                        <div className="space-y-0.5">
-                          <p className="font-semibold text-[#0F172A]">
-                            Payment: {order.paymentMethodName} · Status:{' '}
-                            <span
-                              className={
-                                order.paymentStatus === 'Verified'
-                                  ? 'text-[#00685B]'
-                                  : order.paymentStatus === 'Rejected'
-                                    ? 'text-red-600'
-                                    : 'text-[#FF7A00]'
-                              }
-                            >
-                              {order.paymentStatus}
-                            </span>
-                          </p>
-                          {(order.senderNumber || order.trxId) && (
-                            <p className="text-[#64748B] font-mono">
-                              Sender: {order.senderNumber} · TrxID:{' '}
-                              <span className="font-bold text-[#0F172A]">
-                                {order.trxId}
-                              </span>
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          {order.paymentStatus !== 'COD' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleOrderUpdate(
-                                    order,
-                                    order.status === 'Pending Approval'
-                                      ? 'Confirmed'
-                                      : order.status,
-                                    'Verified'
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#00685B] text-white rounded-md font-semibold"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                Verify Payment
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleOrderUpdate(
-                                    order,
-                                    order.status,
-                                    'Rejected'
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 text-red-700 border border-red-200 rounded-md font-semibold"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                                Reject
-                              </button>
-                            </>
-                          )}
-                          <span className="font-display font-bold text-sm text-[#00685B] tabular-nums ml-2">
-                            {formatBDT(order.total)}
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
             </div>
           )}
 
-          {/* 3. Products CRUD */}
-          {activeTab === 'products' && (
-            <AdminProductsPanel
-              products={products}
-              categories={categories}
-              onProductsChanged={onProductsChanged}
-            />
+          {actionError && (
+            <div
+              role="alert"
+              className="p-3.5 bg-red-50 border border-red-200 rounded-2xl flex items-center justify-between gap-3 text-xs font-medium text-red-700"
+            >
+              <span className="break-words">{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                aria-label="Dismiss error"
+                className="p-1 hover:bg-red-100 rounded shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           )}
 
-          {/* 4. Categories CRUD */}
-          {activeTab === 'categories' && (
-            <AdminCategoriesPanel
-              categories={categories}
-              onCategoriesChanged={onCategoriesChanged}
-            />
-          )}
+          {loading ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {[1, 2, 3, 4].map((n) => (
+                <div
+                  key={n}
+                  className="h-32 bg-white/65 backdrop-blur-md border border-white/80 rounded-2xl animate-pulse"
+                />
+              ))}
+            </div>
+          ) : (
+            <>
+              {activeSection === 'overview' && (
+                <AdminOverviewPanel
+                  orders={orders}
+                  products={products}
+                  messages={messages}
+                  onOpenOrdersTab={() => setActiveSection('orders')}
+                  onOpenProductsTab={() => setActiveSection('products')}
+                  onQuickAdjustStock={handleQuickAdjustStock}
+                  onToggleMessageStatus={handleToggleMessageStatus}
+                />
+              )}
 
-          {/* 5. Coupons Manager */}
-          {activeTab === 'coupons' && (
-            <AdminCouponsPanel
-              coupons={coupons}
-              onCouponsChanged={setCoupons}
-            />
-          )}
+              {activeSection === 'orders' && (
+                <AdminOrdersPanel
+                  orders={orders}
+                  globalSearch={globalSearch}
+                  onUpdateOrder={handleOrderUpdate}
+                  onDownloadReceipt={onDownloadReceipt}
+                />
+              )}
 
-          {/* 6. Payment Methods Manager */}
-          {activeTab === 'payments' && (
-            <AdminPaymentsPanel
-              paymentMethods={paymentMethods}
-              onPaymentsChanged={onPaymentsChanged}
-            />
-          )}
+              {activeSection === 'products' && (
+                <AdminProductsPanel
+                  products={products}
+                  categories={categories}
+                  globalSearch={globalSearch}
+                  onProductsChanged={onProductsChanged}
+                />
+              )}
 
-          {/* 7. Site & Storefront Settings */}
-          {activeTab === 'settings' && (
-            <AdminSettingsPanel
-              settings={settings}
-              onSettingsSaved={onSettingsChanged}
-            />
-          )}
+              {activeSection === 'customers' && (
+                <AdminCustomersPanel
+                  orders={orders}
+                  globalSearch={globalSearch}
+                  onDownloadReceipt={onDownloadReceipt}
+                />
+              )}
 
-          {/* 8. Admin Role Manager */}
-          {activeTab === 'roles' && (
-            <AdminRolesPanel
-              currentEmail={currentUser.email || ''}
-              adminUsers={adminUsers}
-              onAdminsChanged={setAdminUsers}
-            />
+              {activeSection === 'categories' && (
+                <AdminCategoriesPanel
+                  categories={categories}
+                  onCategoriesChanged={onCategoriesChanged}
+                />
+              )}
+
+              {activeSection === 'coupons' && (
+                <AdminCouponsPanel
+                  coupons={coupons}
+                  onCouponsChanged={setCoupons}
+                />
+              )}
+
+              {activeSection === 'payments' && (
+                <AdminPaymentsPanel
+                  paymentMethods={paymentMethods}
+                  onPaymentsChanged={onPaymentsChanged}
+                />
+              )}
+
+              {activeSection === 'settings' && (
+                <AdminSettingsPanel
+                  settings={settings}
+                  onSettingsSaved={onSettingsChanged}
+                />
+              )}
+            </>
           )}
-        </>
-      )}
+        </div>
+      </div>
     </main>
   );
 }

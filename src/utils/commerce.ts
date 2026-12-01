@@ -7,12 +7,6 @@ import type {
   StorefrontSettings,
 } from '../types';
 
-export const MASTER_ADMIN_EMAIL = 'jihadbolchi@gmail.com';
-
-export function isMasterAdminEmail(email?: string | null): boolean {
-  return Boolean(email && email.trim().toLowerCase() === MASTER_ADMIN_EMAIL);
-}
-
 export function formatBDT(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
   return `৳ ${safe.toLocaleString('en-US')}`;
@@ -37,6 +31,11 @@ export function generateTrackingCode(randomFn: () => number = Math.random): stri
   return `DAN-${num}`;
 }
 
+const LEGACY_ASSET_REMAP: Record<string, string> = {
+  '/src/assets/images/product_canvas_blockprint_1795693489747.jpg':
+    '/src/assets/images/product_stretched_canvas_1795693491756.jpg',
+};
+
 export function safeImageUrl(url?: string | null): string {
   if (!url) return '';
   const trimmed = url.trim();
@@ -48,7 +47,7 @@ export function safeImageUrl(url?: string | null): string {
     trimmed.startsWith('http://') ||
     (trimmed.startsWith('/') && !trimmed.startsWith('//'))
   ) {
-    return trimmed;
+    return LEGACY_ASSET_REMAP[trimmed] ?? trimmed;
   }
   return '';
 }
@@ -139,6 +138,12 @@ export function calculateCouponDiscount(
   if (!coupon.active) {
     return { discountAmount: 0, error: 'This promo code is currently inactive.' };
   }
+  if (coupon.expiresAt && coupon.expiresAt.trim()) {
+    const expiryMs = Date.parse(`${coupon.expiresAt.trim()}T23:59:59.999Z`);
+    if (!Number.isNaN(expiryMs) && Date.now() > expiryMs) {
+      return { discountAmount: 0, error: 'This promo code has expired.' };
+    }
+  }
   if (subtotal < coupon.minOrderAmount) {
     return {
       discountAmount: 0,
@@ -154,12 +159,38 @@ export function calculateCouponDiscount(
   };
 }
 
+export const FREE_DELIVERY_THRESHOLD = 2000;
+
+export function getFreeDeliveryProgress(
+  subtotal: number,
+  threshold = FREE_DELIVERY_THRESHOLD
+): {
+  threshold: number;
+  remaining: number;
+  progressPercent: number;
+  unlocked: boolean;
+} {
+  const safeSubtotal = Number.isFinite(subtotal) ? Math.max(0, subtotal) : 0;
+  const safeThreshold = Math.max(1, threshold);
+  const remaining = Math.max(0, safeThreshold - safeSubtotal);
+  const progressPercent = Math.min(
+    100,
+    Math.round((safeSubtotal / safeThreshold) * 100)
+  );
+  return {
+    threshold: safeThreshold,
+    remaining,
+    progressPercent,
+    unlocked: safeSubtotal >= safeThreshold,
+  };
+}
+
 export function calculateOrderSummary(
   items: CartItem[],
   deliveryZone: DeliveryZone,
   settings: Pick<
     StorefrontSettings,
-    'deliveryChargeInsideDhaka' | 'deliveryChargeOutsideDhaka'
+    'deliveryChargeInsideDhaka' | 'deliveryChargeOutsideDhaka' | 'freeDeliveryMinOrder'
   >,
   coupon: Coupon | null
 ): {
@@ -171,8 +202,13 @@ export function calculateOrderSummary(
 } {
   const subtotal = calculateCartSubtotal(items);
   const { discountAmount, error } = calculateCouponDiscount(subtotal, coupon);
+  const threshold =
+    settings.freeDeliveryMinOrder !== undefined
+      ? settings.freeDeliveryMinOrder
+      : FREE_DELIVERY_THRESHOLD;
+  const qualifiesForFreeDelivery = threshold > 0 && subtotal >= threshold;
   const deliveryCharge =
-    items.length === 0
+    items.length === 0 || qualifiesForFreeDelivery
       ? 0
       : deliveryZone === 'inside_dhaka'
         ? settings.deliveryChargeInsideDhaka
@@ -365,6 +401,135 @@ export function validateCheckoutForm(input: CheckoutFormInput): string | null {
     }
   }
   return null;
+}
+
+export type CatalogSortOption = 'featured' | 'price-asc' | 'price-desc' | 'newest';
+
+export interface CatalogFilterOptions {
+  categoryId: string;
+  searchQuery: string;
+  minPrice?: number | null;
+  maxPrice?: number | null;
+  inStockOnly: boolean;
+  sortBy: CatalogSortOption;
+}
+
+function getCreatedTimestampMs(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (
+    typeof val === 'object' &&
+    val !== null &&
+    'toMillis' in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  if (
+    typeof val === 'object' &&
+    val !== null &&
+    'seconds' in val &&
+    typeof (val as { seconds?: unknown }).seconds === 'number'
+  ) {
+    return (val as { seconds: number }).seconds * 1000;
+  }
+  return 0;
+}
+
+export function getCatalogMaxPrice(products: Product[]): number {
+  let max = 2500;
+  for (const p of products) {
+    if (!p.active) continue;
+    const price = getProductPricing(p).effectivePrice;
+    if (price > max) {
+      max = Math.ceil(price / 100) * 100;
+    }
+  }
+  return max;
+}
+
+export function filterAndSortProducts(
+  products: Product[],
+  options: CatalogFilterOptions
+): Product[] {
+  const q = options.searchQuery.trim().toLowerCase();
+  const minPrice =
+    typeof options.minPrice === 'number' && Number.isFinite(options.minPrice)
+      ? Math.max(0, options.minPrice)
+      : null;
+  const maxPrice =
+    typeof options.maxPrice === 'number' && Number.isFinite(options.maxPrice)
+      ? Math.max(0, options.maxPrice)
+      : null;
+
+  const indexed = products
+    .map((product, idx) => ({ product, idx }))
+    .filter(({ product: p }) => {
+      if (!p.active) return false;
+      if (options.categoryId !== 'all' && p.categoryId !== options.categoryId) {
+        return false;
+      }
+      if (q) {
+        const hay = `${p.title} ${p.categoryName} ${p.description}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (options.inStockOnly && getTotalProductStock(p) <= 0) {
+        return false;
+      }
+      const price = getProductPricing(p).effectivePrice;
+      if (minPrice !== null && price < minPrice) return false;
+      if (maxPrice !== null && price > maxPrice) return false;
+      return true;
+    });
+
+  indexed.sort((a, b) => {
+    if (options.sortBy === 'price-asc') {
+      return (
+        getProductPricing(a.product).effectivePrice -
+        getProductPricing(b.product).effectivePrice
+      );
+    }
+    if (options.sortBy === 'price-desc') {
+      return (
+        getProductPricing(b.product).effectivePrice -
+        getProductPricing(a.product).effectivePrice
+      );
+    }
+    if (options.sortBy === 'newest') {
+      const timeDiff =
+        getCreatedTimestampMs(b.product.createdAt) -
+        getCreatedTimestampMs(a.product.createdAt);
+      if (timeDiff !== 0) return timeDiff;
+      return b.idx - a.idx;
+    }
+    const featDiff = Number(b.product.featured) - Number(a.product.featured);
+    if (featDiff !== 0) return featDiff;
+    return Number(b.product.bestSeller) - Number(a.product.bestSeller);
+  });
+
+  return indexed.map((entry) => entry.product);
+}
+
+export function getSearchSuggestions(
+  products: Product[],
+  queryInput: string,
+  limit = 6
+): Product[] {
+  const q = queryInput.trim().toLowerCase();
+  if (!q) return [];
+  return products
+    .filter((p) => {
+      if (!p.active) return false;
+      const hay = `${p.title} ${p.categoryName} ${p.description}`.toLowerCase();
+      return hay.includes(q);
+    })
+    .sort((a, b) => {
+      const aTitle = a.title.toLowerCase().includes(q) ? 1 : 0;
+      const bTitle = b.title.toLowerCase().includes(q) ? 1 : 0;
+      if (bTitle !== aTitle) return bTitle - aTitle;
+      return Number(b.featured) - Number(a.featured);
+    })
+    .slice(0, limit);
 }
 
 export function slugifyId(input: string): string {

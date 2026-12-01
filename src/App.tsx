@@ -1,12 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import {
-  auth,
-  completeRedirectSignIn,
-  ensureAuthPersistence,
-  signOutUser,
-  testFirestoreConnection,
-} from './firebase';
+import { ShieldCheck } from 'lucide-react';
 import {
   INITIAL_CATEGORIES,
   INITIAL_PAYMENT_METHODS,
@@ -27,6 +20,10 @@ import type {
   TrackingRecord,
 } from './types';
 import {
+  clearStoredAdminSession,
+  readStoredAdminSession,
+} from './utils/authCrypto';
+import {
   calculateOrderSummary,
   getProductPricing,
 } from './utils/commerce';
@@ -37,13 +34,14 @@ import {
   shouldPreloadHeroImageSwap,
 } from './utils/settingsCache';
 import {
-  checkIsUserAdmin,
+  ensureAdminFirebaseSession,
   fetchCategories,
   fetchPaymentMethods,
   fetchProducts,
   fetchStorefrontSettings,
+  logoutAdminSession,
   placeCustomerOrder,
-} from './services/storeService';
+} from './services/dbService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -55,10 +53,9 @@ import { CheckoutPage } from './components/CheckoutPage';
 import { OrderConfirmationPage } from './components/OrderConfirmationPage';
 import { ReceiptModal } from './components/ReceiptModal';
 import { TrackOrderPage } from './components/TrackOrderPage';
-import { AuthModal } from './components/AuthModal';
-import { MyOrdersPage } from './components/MyOrdersPage';
 import { AboutPage } from './components/AboutPage';
 import { ContactPage } from './components/ContactPage';
+import { AdminAuthModal } from './components/AdminAuthModal';
 
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then((m) => ({
@@ -81,7 +78,20 @@ function readInitialPathView(): AppView {
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>(readInitialPathView);
+  const [adminAuthenticated, setAdminAuthenticated] = useState<boolean>(
+    () => readStoredAdminSession() !== null
+  );
+  const [adminAuthWarning, setAdminAuthWarning] = useState<string | null>(null);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+
+  const [activeView, setActiveView] = useState<AppView>(() => {
+    const requested = readInitialPathView();
+    if (requested === 'admin' && readStoredAdminSession() === null) {
+      return 'home';
+    }
+    return requested;
+  });
+
   const [heroBoot] = useState(() =>
     resolveInitialHeroState(
       readCachedStorefrontSettings(INITIAL_SETTINGS),
@@ -103,6 +113,7 @@ export default function App() {
       latestHeroImageRef.current = settings.heroImageUrl;
     }
   }, [settings.heroImageUrl, settingsReady]);
+
   const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(
@@ -138,12 +149,6 @@ export default function App() {
     Order | TrackingRecord | null
   >(null);
 
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
-
   // Sync cart & guest orders to localStorage
   useEffect(() => {
     try {
@@ -161,9 +166,8 @@ export default function App() {
     }
   }, [localOrders]);
 
-  // Boot Firestore & Load Storefront Data (Settings decoupled for fastest hero display)
+  // Load Storefront Data from Firebase Firestore
   useEffect(() => {
-    void testFirestoreConnection();
     let mounted = true;
 
     fetchStorefrontSettings()
@@ -202,58 +206,55 @@ export default function App() {
     };
   }, []);
 
-  // Auth Listener, Redirect Completion & Admin Role Resolution
+  // Restore Firebase Anonymous Auth session if admin unlocked in localStorage
   useEffect(() => {
-    void ensureAuthPersistence();
-    void completeRedirectSignIn().then((redirectUser) => {
-      if (redirectUser) {
-        const label = redirectUser.displayName || redirectUser.email || 'Account';
-        setAuthNotice(`Signed in with Google as ${label}.`);
-      }
+    let active = true;
+    if (!adminAuthenticated) {
+      setAdminAuthWarning(null);
+      return () => {
+        active = false;
+      };
+    }
+    ensureAdminFirebaseSession().then((res) => {
+      if (!active) return;
+      setAdminAuthWarning(
+        res.ok
+          ? null
+          : res.message ||
+              'Firebase Anonymous Authentication must be enabled in Firebase Console to save admin edits.'
+      );
     });
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
-      if (user?.email) {
-        const adminStatus = await checkIsUserAdmin(
-          user.email,
-          user.emailVerified
-        );
-        setIsAdmin(adminStatus);
-      } else {
-        setIsAdmin(false);
-      }
-      setAuthReady(true);
-    });
-    return () => unsub();
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [adminAuthenticated]);
 
+  // Strict /admin route guard
   useEffect(() => {
-    if (!authNotice) return;
-    const timer = window.setTimeout(() => setAuthNotice(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [authNotice]);
-
-  // Strict /admin route guard: redirect unauthorized users away from /admin
-  useEffect(() => {
-    if (authReady && activeView === 'admin' && !isAdmin) {
+    if (activeView === 'admin' && !adminAuthenticated) {
       setActiveView('home');
       window.history.replaceState(null, '', '/');
     }
-  }, [authReady, activeView, isAdmin]);
+  }, [activeView, adminAuthenticated]);
 
   // Browser back/forward navigation sync
   useEffect(() => {
     const onPop = () => {
-      setActiveView(readInitialPathView());
+      const target = readInitialPathView();
+      if (target === 'admin' && !adminAuthenticated) {
+        setActiveView('home');
+        setAdminModalOpen(true);
+      } else {
+        setActiveView(target);
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [adminAuthenticated]);
 
   const navigate = (view: AppView) => {
-    if (view === 'admin' && !isAdmin) {
-      setActiveView('home');
-      window.history.pushState(null, '', '/');
+    if (view === 'admin' && !adminAuthenticated) {
+      setAdminModalOpen(true);
       return;
     }
     setActiveView(view);
@@ -269,6 +270,34 @@ export default function App() {
     if (nextPath && window.location.pathname !== nextPath) {
       window.history.pushState(null, '', nextPath);
     }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenAdminTrigger = () => {
+    if (adminAuthenticated) {
+      navigate('admin');
+    } else {
+      setAdminModalOpen(true);
+    }
+  };
+
+  const handleAdminUnlocked = () => {
+    setAdminAuthenticated(true);
+    setAdminModalOpen(false);
+    setActiveView('admin');
+    if (window.location.pathname !== '/admin') {
+      window.history.pushState(null, '', '/admin');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleAdminLogout = () => {
+    clearStoredAdminSession();
+    void logoutAdminSession();
+    setAdminAuthenticated(false);
+    setAdminAuthWarning(null);
+    setActiveView('home');
+    window.history.pushState(null, '', '/');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -351,10 +380,9 @@ export default function App() {
     );
 
     const { order, updatedProducts } = await placeCustomerOrder({
-      userId: currentUser?.uid ?? null,
       customerName: payload.customerName,
       customerPhone: payload.customerPhone,
-      customerEmail: payload.customerEmail || currentUser?.email || null,
+      customerEmail: payload.customerEmail || null,
       deliveryZone: payload.deliveryZone,
       deliveryAddress: payload.deliveryAddress,
       orderNote: payload.orderNote,
@@ -393,7 +421,6 @@ export default function App() {
       checkout: 'Checkout — Dhaka Art Nook',
       'order-confirmation': 'Order Confirmed — Dhaka Art Nook',
       'track-order': 'Track Your Order — Dhaka Art Nook',
-      'my-orders': 'My Order History — Dhaka Art Nook',
       about: 'About Us — Dhaka Art Nook',
       contact: 'Contact Us — Dhaka Art Nook',
       admin: 'Admin Dashboard — Dhaka Art Nook',
@@ -451,7 +478,47 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <div className="min-h-screen flex flex-col bg-white text-[#0F172A]">
+      <div className="min-h-screen flex flex-col relative bg-[#FDFBF7] text-[#0F172A]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        >
+          <div
+            className="absolute -top-28 -left-24 w-[62vw] max-w-[780px] h-[52vh] max-h-[560px] rounded-full blur-3xl opacity-90"
+            style={{
+              background:
+                'radial-gradient(circle at 38% 42%, #EFE0CA 0%, #F5E8D7 48%, rgba(253, 251, 247, 0) 76%)',
+            }}
+          />
+          <div
+            className="absolute top-[22%] -right-24 w-[58vw] max-w-[740px] h-[56vh] max-h-[600px] rounded-full blur-3xl opacity-90"
+            style={{
+              background:
+                'radial-gradient(circle at 60% 45%, #EBD8BE 0%, #EFE0CA 44%, rgba(253, 251, 247, 0) 75%)',
+            }}
+          />
+          <div
+            className="absolute -bottom-32 left-[12%] w-[72vw] max-w-[920px] h-[52vh] max-h-[540px] rounded-full blur-3xl opacity-85"
+            style={{
+              background:
+                'radial-gradient(circle at 48% 55%, #EFE0CA 0%, #F5E8D7 46%, rgba(253, 251, 247, 0) 76%)',
+            }}
+          />
+          <div
+            className="absolute bottom-[8%] -right-16 w-[46vw] max-w-[560px] h-[44vh] max-h-[460px] rounded-full blur-3xl opacity-75"
+            style={{
+              background:
+                'radial-gradient(circle at 55% 55%, #EBD8BE 0%, #F5E8D7 50%, rgba(253, 251, 247, 0) 78%)',
+            }}
+          />
+        </div>
+
+        {settings.announcementText?.trim() && (
+          <div className="relative z-10 bg-[#0B6E68] text-white text-center text-xs sm:text-sm font-medium px-4 py-1.5 no-print">
+            {settings.announcementText}
+          </div>
+        )}
+
         <Header
           settings={settings}
           activeView={activeView}
@@ -463,32 +530,9 @@ export default function App() {
             setSearchQuery(q);
             navigate('shop');
           }}
-          currentUser={currentUser}
-          isAdmin={isAdmin}
-          onOpenAuth={() => setAuthModalOpen(true)}
-          onSignOut={() => {
-            signOutUser();
-            setAuthNotice('You have signed out.');
-            if (activeView === 'admin' || activeView === 'my-orders') {
-              navigate('home');
-            }
-          }}
         />
 
-        {authNotice && (
-          <div className="bg-[#00685B]/10 border-b border-[#00685B]/20 px-4 py-2.5 text-center text-xs sm:text-sm font-medium text-[#00685B] flex items-center justify-center gap-3 no-print">
-            <span>{authNotice}</span>
-            <button
-              type="button"
-              onClick={() => setAuthNotice(null)}
-              className="text-[#00685B] hover:underline text-xs font-semibold"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        <div className="flex-1">
+        <div className="relative z-10 flex-1">
           {activeView === 'home' && (
             <HomePage
               settings={settings}
@@ -527,7 +571,6 @@ export default function App() {
             <ProductDetailPage
               product={activeProduct}
               settings={settings}
-              currentUser={currentUser}
               onBack={() => navigate('shop')}
               onAddToCart={(prod, vId, qty) =>
                 addItemToCart(prod, vId, qty, true)
@@ -536,7 +579,6 @@ export default function App() {
                 addItemToCart(prod, vId, qty, false);
                 navigate('checkout');
               }}
-              onOpenAuth={() => setAuthModalOpen(true)}
             />
           )}
 
@@ -545,7 +587,6 @@ export default function App() {
               items={cart}
               settings={settings}
               paymentMethods={paymentMethods}
-              currentUser={currentUser}
               onBackToShop={() => navigate('shop')}
               onSubmitOrder={handleCheckoutSubmit}
             />
@@ -570,16 +611,6 @@ export default function App() {
             />
           )}
 
-          {activeView === 'my-orders' && (
-            <MyOrdersPage
-              currentUser={currentUser}
-              localOrders={localOrders}
-              onDownloadReceipt={(ord) => setReceiptTarget(ord)}
-              onBrowseShop={() => navigate('shop')}
-              onOpenAuth={() => setAuthModalOpen(true)}
-            />
-          )}
-
           {activeView === 'about' && (
             <AboutPage
               settings={settings}
@@ -590,7 +621,7 @@ export default function App() {
 
           {activeView === 'contact' && <ContactPage settings={settings} />}
 
-          {activeView === 'admin' && isAdmin && currentUser && (
+          {activeView === 'admin' && adminAuthenticated && (
             <Suspense
               fallback={
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -599,26 +630,47 @@ export default function App() {
               }
             >
               <AdminDashboard
-                currentUser={currentUser}
                 products={products}
                 categories={categories}
                 paymentMethods={paymentMethods}
                 settings={settings}
+                authWarning={adminAuthWarning}
+                onAuthWarningChange={setAdminAuthWarning}
                 onProductsChanged={setProducts}
                 onCategoriesChanged={setCategories}
                 onPaymentsChanged={setPaymentMethods}
                 onSettingsChanged={setSettings}
                 onDownloadReceipt={(ord) => setReceiptTarget(ord)}
+                onViewLiveSite={() => navigate('home')}
+                onLogout={handleAdminLogout}
               />
             </Suspense>
           )}
         </div>
 
-        <Footer settings={settings} onNavigate={navigate} />
+        <Footer
+          settings={settings}
+          onNavigate={navigate}
+          onOpenAdminModal={handleOpenAdminTrigger}
+        />
+
+        {adminAuthenticated && activeView !== 'admin' && (
+          <button
+            type="button"
+            onClick={() => navigate('admin')}
+            className="fixed bottom-5 left-4 z-40 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0B6E68]/95 hover:bg-[#085550] text-white text-xs font-semibold shadow-lg backdrop-blur-md border border-white/25 transition-all hover:-translate-y-0.5 no-print"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Back to Admin</span>
+          </button>
+        )}
 
         <CartDrawer
           open={cartOpen}
           items={cart}
+          freeDeliveryThreshold={settings.freeDeliveryMinOrder ?? 0}
+          insideDhakaCharge={settings.deliveryChargeInsideDhaka}
+          outsideDhakaCharge={settings.deliveryChargeOutsideDhaka}
           onClose={() => setCartOpen(false)}
           onUpdateQty={updateCartQty}
           onRemoveItem={removeCartItem}
@@ -635,23 +687,10 @@ export default function App() {
           onClose={() => setReceiptTarget(null)}
         />
 
-        <AuthModal
-          open={authModalOpen}
-          onClose={() => setAuthModalOpen(false)}
-          onAuthSuccess={(user, isNewAccount) => {
-            setCurrentUser(user);
-            if (user.email) {
-              void checkIsUserAdmin(user.email, user.emailVerified).then(
-                setIsAdmin
-              );
-            }
-            const displayLabel = user.displayName || user.email || 'Account';
-            setAuthNotice(
-              isNewAccount
-                ? `Welcome, ${displayLabel}! Your account is ready.`
-                : `Signed in as ${displayLabel}.`
-            );
-          }}
+        <AdminAuthModal
+          open={adminModalOpen}
+          onClose={() => setAdminModalOpen(false)}
+          onSuccess={handleAdminUnlocked}
         />
       </div>
     </ErrorBoundary>

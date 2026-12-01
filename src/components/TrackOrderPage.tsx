@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { Order, OrderStatus, TrackingRecord } from '../types';
 import { formatBDT, normalizePhone } from '../utils/commerce';
-import { lookupOrderTracking } from '../services/storeService';
+import { lookupOrderTracking } from '../services/dbService';
 
 interface TrackOrderPageProps {
   localOrders: Order[];
@@ -105,14 +105,14 @@ export function TrackOrderPage({
           Track Your Order
         </h1>
         <p className="text-sm text-[#64748B]">
-          Enter your Tracking Code (e.g. DAN-10482) and Phone Number to see live
+          Enter your Tracking Code (e.g. DAN-1001) and Phone Number to see live
           delivery and payment verification status.
         </p>
       </div>
 
       <form
         onSubmit={handleSearch}
-        className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+        className="bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 sm:p-6 space-y-4"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -128,7 +128,7 @@ export function TrackOrderPage({
               value={trackingCode}
               onChange={(e) => setTrackingCode(e.target.value)}
               placeholder="DAN-10482"
-              className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm font-mono uppercase focus:bg-white focus:outline-none focus:border-[#00685B]"
+              className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm font-mono uppercase focus:bg-white focus:outline-none focus:border-[#0B6E68]"
             />
           </div>
 
@@ -146,7 +146,7 @@ export function TrackOrderPage({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="01626523338"
-              className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+              className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
             />
           </div>
         </div>
@@ -159,7 +159,7 @@ export function TrackOrderPage({
           <button
             type="submit"
             disabled={loading}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 h-11 bg-[#00685B] hover:bg-[#005248] text-white text-sm font-semibold rounded-lg transition-colors"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 h-11 bg-[#0B6E68] hover:bg-[#085550] text-white text-sm font-semibold rounded-xl transition-colors"
           >
             <Search className="w-4 h-4" />
             <span>{loading ? 'Searching...' : 'Track Order'}</span>
@@ -168,7 +168,7 @@ export function TrackOrderPage({
       </form>
 
       {searched && !loading && foundRecords.length === 0 && (
-        <div className="bg-[#F8FAFC] border border-slate-200 rounded-2xl p-8 text-center space-y-2">
+        <div className="bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-8 text-center space-y-2">
           <Package className="w-8 h-8 text-[#64748B] mx-auto" />
           <p className="font-display font-semibold text-base text-[#0F172A]">
             No matching order found
@@ -186,12 +186,12 @@ export function TrackOrderPage({
         return (
           <article
             key={record.trackingCode}
-            className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-6"
+            className="bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 sm:p-6 space-y-6"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/70 pb-4">
               <div>
                 <p className="text-xs text-[#64748B]">Tracking Code</p>
-                <h2 className="font-mono text-xl font-bold text-[#00685B]">
+                <h2 className="font-mono text-xl font-bold text-[#0B6E68]">
                   {record.trackingCode}
                 </h2>
                 <p className="text-xs text-[#64748B] mt-0.5">
@@ -203,7 +203,7 @@ export function TrackOrderPage({
                 <button
                   type="button"
                   onClick={() => onDownloadReceipt(record)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#FF7A00] hover:bg-[#E06B00] text-white text-xs font-semibold rounded-lg transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#E06D2B] hover:bg-[#C85B1E] text-white text-xs font-semibold rounded-xl transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download Receipt / Invoice
@@ -221,7 +221,7 @@ export function TrackOrderPage({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#0F172A]">
                   <span className="inline-flex items-center gap-1.5">
-                    <Truck className="w-4 h-4 text-[#00685B]" />
+                    <Truck className="w-4 h-4 text-[#0B6E68]" />
                     Order Status: {record.status}
                   </span>
                   <span className="text-[#64748B]">
@@ -235,13 +235,13 @@ export function TrackOrderPage({
                       <div key={step} className="space-y-1.5 min-w-0">
                         <div
                           className={`h-2 rounded-full transition-colors ${
-                            completed ? 'bg-[#00685B]' : 'bg-slate-200'
+                            completed ? 'bg-[#0B6E68]' : 'bg-slate-200'
                           }`}
                         />
                         <p
                           className={`text-[10px] sm:text-[11px] leading-tight break-words ${
                             completed
-                              ? 'font-semibold text-[#00685B]'
+                              ? 'font-semibold text-[#0B6E68]'
                               : 'text-[#64748B]'
                           }`}
                         >
@@ -255,7 +255,7 @@ export function TrackOrderPage({
             )}
 
             {/* Summary Items */}
-            <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-4 space-y-2.5 text-sm">
+            <div className="bg-white/75 border border-white/90 rounded-xl p-4 space-y-2.5 text-sm">
               {record.items.map((it, idx) => (
                 <div
                   key={`${it.productId}-${idx}`}
@@ -271,7 +271,7 @@ export function TrackOrderPage({
                   </span>
                 </div>
               ))}
-              <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-[#00685B]">
+              <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-[#0B6E68]">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4" />
                   Total Paid / Payable

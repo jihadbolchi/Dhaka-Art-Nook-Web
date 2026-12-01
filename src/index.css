@@ -4,18 +4,28 @@
   --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-sans: "DM Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --color-brand-teal: #00685B;
-  --color-brand-teal-dark: #005248;
-  --color-brand-orange: #FF7A00;
-  --color-brand-orange-dark: #E06B00;
+  --color-brand-teal: #0B6E68;
+  --color-brand-teal-dark: #085550;
+  --color-brand-orange: #E06D2B;
+  --color-brand-orange-dark: #C85B1E;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     color: #0F172A;
-    background-color: #FFFFFF;
+    background-color: #FDFBF7;
     scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #FDFBF7;
+    background-image:
+      radial-gradient(circle at 12% 8%, rgba(245, 239, 230, 0.95) 0%, rgba(245, 239, 230, 0) 48%),
+      radial-gradient(circle at 88% 14%, rgba(224, 109, 43, 0.08) 0%, rgba(245, 239, 230, 0.72) 34%, rgba(253, 251, 247, 0) 60%),
+      radial-gradient(circle at 20% 58%, rgba(245, 239, 230, 0.92) 0%, rgba(253, 251, 247, 0) 54%),
+      radial-gradient(circle at 84% 84%, rgba(11, 110, 104, 0.06) 0%, rgba(245, 239, 230, 0.75) 38%, rgba(253, 251, 247, 0) 64%);
+    background-attachment: fixed;
   }
 
   h1, h2, h3, h4, .font-display {

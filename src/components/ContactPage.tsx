@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Instagram, MapPin, Phone, Send } from 'lucide-react';
 import type { StorefrontSettings } from '../types';
-import { submitContactMessage } from '../services/storeService';
+import { submitContactMessage } from '../services/dbService';
 
 interface ContactPageProps {
   settings: StorefrontSettings;
@@ -65,41 +65,41 @@ export function ContactPage({ settings }: ContactPageProps) {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Store Contact Details */}
-        <div className="lg:col-span-5 space-y-4 bg-[#F8FAFC] border border-slate-200 rounded-2xl p-6">
+        <div className="lg:col-span-5 space-y-4 bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-6">
           <h2 className="font-display font-bold text-lg text-[#0F172A]">
             Dhaka Art Nook Storefront
           </h2>
 
           <div className="space-y-4 pt-2 text-sm">
             <div className="flex items-start gap-3">
-              <MapPin className="w-5 h-5 text-[#00685B] shrink-0 mt-0.5" />
+              <MapPin className="w-5 h-5 text-[#0B6E68] shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold text-[#0F172A]">Address</p>
-                <p className="text-[#64748B]">{settings.storeAddress}</p>
+                <p className="text-[#475569]">{settings.storeAddress}</p>
               </div>
             </div>
 
             <div className="flex items-start gap-3">
-              <Phone className="w-5 h-5 text-[#FF7A00] shrink-0 mt-0.5" />
+              <Phone className="w-5 h-5 text-[#E06D2B] shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold text-[#0F172A]">
                   Phone &amp; WhatsApp
                 </p>
-                <p className="text-[#64748B] tabular-nums">
+                <p className="text-[#475569] tabular-nums">
                   {settings.storePhone}
                 </p>
               </div>
             </div>
 
             <div className="flex items-start gap-3">
-              <Instagram className="w-5 h-5 text-[#00685B] shrink-0 mt-0.5" />
+              <Instagram className="w-5 h-5 text-[#0B6E68] shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold text-[#0F172A]">Instagram</p>
                 <a
                   href={settings.instagramUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-[#00685B] hover:underline break-all"
+                  className="text-[#0B6E68] hover:underline break-all"
                 >
                   instagram.com/dhaka_art_nook
                 </a>
@@ -111,14 +111,14 @@ export function ContactPage({ settings }: ContactPageProps) {
         {/* Contact Form saved to Firestore */}
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+          className="lg:col-span-7 bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-6 space-y-4"
         >
           <h2 className="font-display font-bold text-lg text-[#0F172A]">
             Send Us a Message
           </h2>
 
           {sent && (
-            <div className="p-4 bg-[#00685B]/10 border border-[#00685B]/25 rounded-xl flex items-center gap-2.5 text-sm font-medium text-[#00685B]">
+            <div className="p-4 bg-[#0B6E68]/10 border border-[#0B6E68]/25 rounded-xl flex items-center gap-2.5 text-sm font-medium text-[#0B6E68]">
               <CheckCircle2 className="w-5 h-5 shrink-0" />
               <span>
                 Message received! Our Dhaka Art Nook team will reply shortly.
@@ -141,7 +141,7 @@ export function ContactPage({ settings }: ContactPageProps) {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Full name"
-                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
 
@@ -159,7 +159,7 @@ export function ContactPage({ settings }: ContactPageProps) {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="01XXXXXXXXX"
-                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
           </div>
@@ -178,7 +178,7 @@ export function ContactPage({ settings }: ContactPageProps) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
 
@@ -195,7 +195,7 @@ export function ContactPage({ settings }: ContactPageProps) {
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Bulk order / Product inquiry"
-                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
           </div>
@@ -214,7 +214,7 @@ export function ContactPage({ settings }: ContactPageProps) {
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="How can we help with your craft project?"
-              className="w-full p-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+              className="w-full p-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
             />
           </div>
 
@@ -225,7 +225,7 @@ export function ContactPage({ settings }: ContactPageProps) {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 px-6 h-11 bg-[#00685B] hover:bg-[#005248] text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+            className="inline-flex items-center gap-2 px-6 h-11 bg-[#0B6E68] hover:bg-[#085550] text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-60"
           >
             <Send className="w-4 h-4" />
             <span>{submitting ? 'Sending...' : 'Send Message'}</span>

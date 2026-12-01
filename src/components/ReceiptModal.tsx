@@ -76,15 +76,15 @@ export function ReceiptModal({
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 32px; background: #f8fafc; }
   .sheet { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 32px; }
-  .header { display: flex; justify-content: space-between; border-bottom: 2px solid #00685B; padding-bottom: 16px; margin-bottom: 20px; }
-  .brand { font-size: 22px; font-weight: 800; color: #00685B; }
-  .brand span { color: #FF7A00; }
+  .header { display: flex; justify-content: space-between; border-bottom: 2px solid #0B6E68; padding-bottom: 16px; margin-bottom: 20px; }
+  .brand { font-size: 22px; font-weight: 800; color: #0B6E68; }
+  .brand span { color: #E06D2B; }
   .meta { font-size: 13px; color: #64748b; }
   table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
   th { text-align: left; padding: 10px 8px; background: #f8fafc; border-bottom: 1px solid #cbd5e1; color: #475569; font-size: 12px; text-transform: uppercase; }
   .totals { margin-top: 20px; margin-left: auto; width: 280px; font-size: 14px; }
   .totals div { display: flex; justify-content: space-between; padding: 5px 0; }
-  .grand { border-top: 2px solid #0f172a; font-size: 17px; font-weight: 700; color: #00685B; padding-top: 8px !important; margin-top: 6px; }
+  .grand { border-top: 2px solid #0f172a; font-size: 17px; font-weight: 700; color: #0B6E68; padding-top: 8px !important; margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -171,7 +171,7 @@ export function ReceiptModal({
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#00685B] text-white text-xs font-semibold rounded-lg hover:bg-[#005248] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B6E68] text-white text-xs font-semibold rounded-lg hover:bg-[#085550] transition-colors whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               Print / Save PDF
@@ -179,7 +179,7 @@ export function ReceiptModal({
             <button
               type="button"
               onClick={handleDownloadHtml}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FF7A00] text-white text-xs font-semibold rounded-lg hover:bg-[#E06B00] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#E06D2B] text-white text-xs font-semibold rounded-lg hover:bg-[#C85B1E] transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               Download Invoice
@@ -196,21 +196,24 @@ export function ReceiptModal({
         </div>
 
         <div id="printable-receipt" className="p-6 sm:p-8 space-y-6 bg-white">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-[#00685B] pb-5">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full overflow-hidden border border-slate-200 bg-white shrink-0">
-                <SafeImage
-                  src={settings.logoUrl}
-                  alt="Dhaka Art Nook"
-                  className="w-full h-full object-contain"
-                  fallbackLabel="DAN"
-                />
-              </div>
-              <div>
-                <div className="font-display font-extrabold text-lg">
-                  <span className="text-[#00685B]">DHAKA ART </span>
-                  <span className="text-[#FF7A00]">NOOK</span>
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-[#0B6E68] pb-5">
+            <div className="space-y-1.5">
+              {settings.logoUrl ? (
+                <div className="w-[148px] h-[52px] overflow-hidden bg-white">
+                  <SafeImage
+                    src={settings.logoUrl}
+                    alt="Dhaka Art Nook"
+                    className="w-full h-full object-cover object-center mix-blend-multiply"
+                    fallbackLabel="DAN"
+                  />
                 </div>
+              ) : (
+                <div className="font-display font-extrabold text-lg">
+                  <span className="text-[#0B6E68]">DHAKA ART </span>
+                  <span className="text-[#E06D2B]">NOOK</span>
+                </div>
+              )}
+              <div>
                 <p className="text-xs text-[#64748B]">{settings.storeAddress}</p>
                 <p className="text-xs text-[#64748B]">
                   Phone / WhatsApp: {settings.storePhone}
@@ -222,7 +225,7 @@ export function ReceiptModal({
               <p className="font-display font-bold text-sm text-[#0F172A]">
                 INVOICE / RECEIPT
               </p>
-              <p className="text-sm font-mono font-semibold text-[#00685B]">
+              <p className="text-sm font-mono font-semibold text-[#0B6E68]">
                 {order.trackingCode}
               </p>
               <p className="text-xs text-[#64748B]">Date: {dateStr}</p>
@@ -253,7 +256,7 @@ export function ReceiptModal({
               <p className="font-semibold text-[#0F172A]">
                 {order.paymentMethodName}
               </p>
-              <p className="text-xs text-[#00685B] font-semibold">
+              <p className="text-xs text-[#0B6E68] font-semibold">
                 Payment: {order.paymentStatus}
               </p>
               {order.senderNumber && (
@@ -312,7 +315,7 @@ export function ReceiptModal({
                 <span className="tabular-nums">{formatBDT(order.subtotal)}</span>
               </div>
               {order.discountAmount > 0 && (
-                <div className="flex justify-between text-[#00685B]">
+                <div className="flex justify-between text-[#0B6E68]">
                   <span>
                     Promo{order.couponCode ? ` (${order.couponCode})` : ''}
                   </span>
@@ -329,7 +332,7 @@ export function ReceiptModal({
               </div>
               <div className="flex justify-between pt-2 border-t border-slate-200 font-display font-bold text-base text-[#0F172A]">
                 <span>Total</span>
-                <span className="text-[#00685B] tabular-nums">
+                <span className="text-[#0B6E68] tabular-nums">
                   {formatBDT(order.total)}
                 </span>
               </div>

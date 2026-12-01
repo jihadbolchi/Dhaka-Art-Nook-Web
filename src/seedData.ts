@@ -10,19 +10,26 @@ import type {
 } from './types';
 
 export const BRAND_LOGO_ASSET =
-  '/assets/aistudio/file_00000000c8a482118ed9f12bba7c7749_5b002f99.png';
+  '/assets/aistudio/file_0000000079b4821181a7c2d9e75a2da9_1d260ab9.png';
+
+export const HERO_STUDIO_ASSET =
+  '/assets/aistudio/9cef21e4265382e43caba2273f62d5b0_f194fcb0.jpg';
 
 export const INITIAL_SETTINGS: StorefrontSettings = {
+  storeName: 'Dhaka Art Nook',
+  announcementText: '',
   logoUrl: BRAND_LOGO_ASSET,
   heroHeadline: 'Everything Your Studio Needs to Create',
   heroSubtitle:
-    'Resin, Gypsum, Candle & Soap making, Block Print, Colors, Brushes, Canvas & curated Art & Craft supplies delivered across Bangladesh.',
-  heroImageUrl: '/src/assets/images/hero_craft_studio_1795693489737.jpg',
+    'Resin Art, Gypsum Craft, Candle & Soap Making, Colors & Brushes, Canvas & Block Print supplies delivered across Bangladesh.',
+  heroImageUrl: HERO_STUDIO_ASSET,
   heroCtaText: 'Shop Now',
   heroCtaCategory: 'all',
   deliveryChargeInsideDhaka: 80,
   deliveryChargeOutsideDhaka: 130,
+  freeDeliveryMinOrder: 0,
   storePhone: '01626523338',
+  whatsappNumber: '8801626523338',
   storeAddress: 'Dhaka New Market City Complex, Dhaka 1205',
   instagramUrl: 'https://instagram.com/dhaka_art_nook',
   aboutTitle: 'Crafted for Bangladeshi Makers, Hobbyists & Studios',
@@ -33,43 +40,43 @@ export const INITIAL_SETTINGS: StorefrontSettings = {
 export const INITIAL_CATEGORIES: Category[] = [
   {
     id: 'cat-resin',
-    name: 'Resin & Molds',
+    name: 'Resin Art',
     imageUrl: '/src/assets/images/product_epoxy_resin_1795693489728.jpg',
     sortOrder: 1,
     active: true,
   },
   {
     id: 'cat-gypsum',
-    name: 'Gypsum & Jesmonite',
+    name: 'Gypsum Craft',
     imageUrl: '/src/assets/images/product_gypsum_jesmonite_1795693489755.jpg',
     sortOrder: 2,
     active: true,
   },
   {
-    id: 'cat-candle-soap',
-    name: 'Candle & Soap Making',
+    id: 'cat-candle',
+    name: 'Candle Making',
     imageUrl: '/src/assets/images/product_soy_candle_wax_1795693491342.jpg',
     sortOrder: 3,
     active: true,
   },
   {
-    id: 'cat-paints',
-    name: 'Paints & Brushes',
-    imageUrl: '/src/assets/images/product_acrylic_paints_1795693491305.jpg',
+    id: 'cat-soap',
+    name: 'Soap Making',
+    imageUrl: '/src/assets/images/product_soy_candle_wax_1795693491342.jpg',
     sortOrder: 4,
+    active: true,
+  },
+  {
+    id: 'cat-paints',
+    name: 'Colors & Brushes',
+    imageUrl: '/src/assets/images/product_acrylic_paints_1795693491305.jpg',
+    sortOrder: 5,
     active: true,
   },
   {
     id: 'cat-canvas-block',
     name: 'Canvas & Block Print',
     imageUrl: '/src/assets/images/product_stretched_canvas_1795693491756.jpg',
-    sortOrder: 5,
-    active: true,
-  },
-  {
-    id: 'cat-tools',
-    name: 'Craft Tools',
-    imageUrl: '/src/assets/images/product_craft_tools_1795693492231.jpg',
     sortOrder: 6,
     active: true,
   },
@@ -79,9 +86,10 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 'prod-epoxy-resin',
     title: 'Crystal Clear 2:1 Epoxy Resin & Hardener Kit',
+    name: 'Crystal Clear 2:1 Epoxy Resin & Hardener Kit',
     slug: 'crystal-clear-epoxy-resin-kit',
     categoryId: 'cat-resin',
-    categoryName: 'Resin & Molds',
+    categoryName: 'Resin Art',
     description:
       'Low-viscosity, bubble-free, UV-resistant crystal clear epoxy resin formulated for coasters, jewelry, trays, and river art. Easy 2:1 by weight mixing ratio with glass-like gloss cure in 24 hours.',
     images: [
@@ -104,9 +112,10 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 'prod-silicone-molds',
     title: 'Reusable Silicone Coaster & Geode Tray Mold Set',
+    name: 'Reusable Silicone Coaster & Geode Tray Mold Set',
     slug: 'silicone-coaster-tray-mold-set',
     categoryId: 'cat-resin',
-    categoryName: 'Resin & Molds',
+    categoryName: 'Resin Art',
     description:
       'Thick, tear-resistant mirror-finish silicone molds suitable for epoxy resin, casting gypsum, and Jesmonite terrazzo pours. Easy demolding with zero warping.',
     images: ['/src/assets/images/product_epoxy_resin_1795693489728.jpg'],
@@ -125,9 +134,10 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 'prod-gypsum-powder',
     title: 'Ultra-Fine Casting Gypsum & Jesmonite Base',
+    name: 'Ultra-Fine Casting Gypsum & Jesmonite Base',
     slug: 'ultra-fine-casting-gypsum-powder',
     categoryId: 'cat-gypsum',
-    categoryName: 'Gypsum & Jesmonite',
+    categoryName: 'Gypsum Craft',
     description:
       'Porcelain-smooth fast-setting casting powder ideal for terrazzo trinket trays, ribbed candle vessels, coasters, and minimalist home decor sculptures.',
     images: ['/src/assets/images/product_gypsum_jesmonite_1795693489755.jpg'],
@@ -147,9 +157,10 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 'prod-soy-wax',
     title: '100% Natural Soy Wax Flakes & Wooden Wick Bundle',
+    name: '100% Natural Soy Wax Flakes & Wooden Wick Bundle',
     slug: 'natural-soy-wax-flakes-bundle',
-    categoryId: 'cat-candle-soap',
-    categoryName: 'Candle & Soap Making',
+    categoryId: 'cat-candle',
+    categoryName: 'Candle Making',
     description:
       'Clean-burning cosmetic-grade natural soy wax flakes with smooth top finish and strong fragrance throw. Ideal for container candles, wax melts, and tealights.',
     images: ['/src/assets/images/product_soy_candle_wax_1795693491342.jpg'],
@@ -168,9 +179,10 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 'prod-soap-base',
     title: 'Melt & Pour Transparent Glycerin & Goat Milk Soap Base',
+    name: 'Melt & Pour Transparent Glycerin & Goat Milk Soap Base',
     slug: 'melt-pour-soap-base',
-    categoryId: 'cat-candle-soap',
-    categoryName: 'Candle & Soap Making',
+    categoryId: 'cat-soap',
+    categoryName: 'Soap Making',
     description:
       'SLS/SLES-free gentle moisturizing melt-and-pour soap base. Melts smoothly in minutes and holds botanicals, essential oils, and mica pigments cleanly.',
     images: ['/src/assets/images/product_soy_candle_wax_1795693491342.jpg'],
@@ -189,9 +201,10 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 'prod-acrylic-paints',
     title: 'Artist-Grade Heavy Body Acrylic Paint Set',
+    name: 'Artist-Grade Heavy Body Acrylic Paint Set',
     slug: 'artist-grade-acrylic-paint-set',
     categoryId: 'cat-paints',
-    categoryName: 'Paints & Brushes',
+    categoryName: 'Colors & Brushes',
     description:
       'Richly pigmented, buttery-smooth acrylic colors with high lightfastness and satin finish. Works seamlessly on canvas, wood, fabric, clay, and gypsum crafts.',
     images: ['/src/assets/images/product_acrylic_paints_1795693491305.jpg'],
@@ -210,6 +223,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 'prod-canvas-block',
     title: 'Primed Cotton Stretched Canvas & Wooden Block Print Kit',
+    name: 'Primed Cotton Stretched Canvas & Wooden Block Print Kit',
     slug: 'primed-canvas-block-print-kit',
     categoryId: 'cat-canvas-block',
     categoryName: 'Canvas & Block Print',
@@ -231,9 +245,10 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 'prod-craft-tools',
     title: 'Precision Palette Knives, Silicone Spatulas & Detail Brush Kit',
+    name: 'Precision Palette Knives, Silicone Spatulas & Detail Brush Kit',
     slug: 'precision-craft-tools-kit',
-    categoryId: 'cat-tools',
-    categoryName: 'Craft Tools',
+    categoryId: 'cat-paints',
+    categoryName: 'Colors & Brushes',
     description:
       'Essential studio toolkit with flexible stainless steel palette knives, non-stick silicone resin stirrers, graduated 100ml/500ml mixing cups, and fine detail brushes.',
     images: ['/src/assets/images/product_craft_tools_1795693492231.jpg'],
@@ -273,7 +288,7 @@ export const INITIAL_COUPONS: Coupon[] = [
 export const INITIAL_PAYMENT_METHODS: PaymentMethod[] = [
   {
     id: 'cod',
-    name: 'Cash on Delivery (COD)',
+    name: 'Cash on Delivery',
     type: 'cod',
     accountNumber: '',
     accountType: 'None',
@@ -289,22 +304,10 @@ export const INITIAL_PAYMENT_METHODS: PaymentMethod[] = [
     accountNumber: '01626523338',
     accountType: 'Personal',
     instructions:
-      'Open bKash App -> Send Money to 01626523338 -> Enter exact payable total -> Copy the Transaction ID (TrxID) and fill in the fields below.',
+      'Open bKash App -> Send Money to 01626523338 (Personal) -> Enter exact payable total -> Copy the Transaction ID (TrxID) and fill in the fields below.',
     requiresTrxId: true,
     active: true,
     sortOrder: 2,
-  },
-  {
-    id: 'nagad',
-    name: 'Nagad',
-    type: 'mobile_wallet',
-    accountNumber: '01626523338',
-    accountType: 'Personal',
-    instructions:
-      'Send Money via Nagad to 01626523338 and enter your sender number and TrxID below.',
-    requiresTrxId: true,
-    active: false,
-    sortOrder: 3,
   },
 ];
 
@@ -312,7 +315,6 @@ export const INITIAL_REVIEWS: Review[] = [
   {
     id: 'rev-1',
     productId: 'prod-epoxy-resin',
-    userId: 'seed-1',
     authorName: 'Tasnim Rahman',
     rating: 5,
     comment:
@@ -322,7 +324,6 @@ export const INITIAL_REVIEWS: Review[] = [
   {
     id: 'rev-2',
     productId: 'prod-epoxy-resin',
-    userId: 'seed-2',
     authorName: 'Farhan Ahmed',
     rating: 5,
     comment:
@@ -332,7 +333,6 @@ export const INITIAL_REVIEWS: Review[] = [
   {
     id: 'rev-3',
     productId: 'prod-gypsum-powder',
-    userId: 'seed-3',
     authorName: 'Maliha Chowdhury',
     rating: 5,
     comment:
@@ -342,7 +342,6 @@ export const INITIAL_REVIEWS: Review[] = [
   {
     id: 'rev-4',
     productId: 'prod-acrylic-paints',
-    userId: 'seed-4',
     authorName: 'Sadia Afrin',
     rating: 4,
     comment:
@@ -352,9 +351,9 @@ export const INITIAL_REVIEWS: Review[] = [
 ];
 
 export const INITIAL_SAMPLE_ORDER: Order = {
-  id: 'order-sample-10482',
-  trackingCode: 'DAN-10482',
-  userId: null,
+  id: 'order-sample-1001',
+  orderNumber: 'DAN-1001',
+  trackingCode: 'DAN-1001',
   customerName: 'Nadia Karim',
   customerPhone: '01626523338',
   customerEmail: 'nadia.studio@example.com',
@@ -392,6 +391,7 @@ export const INITIAL_SAMPLE_ORDER: Order = {
   paymentMethodName: 'bKash',
   senderNumber: '01626523338',
   trxId: 'BKS74920X1',
+  paymentVerified: true,
   paymentStatus: 'Verified',
   status: 'Shipped',
   createdAtMs: Date.now() - 86400000,
@@ -399,6 +399,7 @@ export const INITIAL_SAMPLE_ORDER: Order = {
 
 export const INITIAL_SAMPLE_TRACKING: TrackingRecord = {
   orderId: INITIAL_SAMPLE_ORDER.id,
+  orderNumber: INITIAL_SAMPLE_ORDER.orderNumber,
   trackingCode: INITIAL_SAMPLE_ORDER.trackingCode,
   customerName: INITIAL_SAMPLE_ORDER.customerName,
   customerPhone: INITIAL_SAMPLE_ORDER.customerPhone,

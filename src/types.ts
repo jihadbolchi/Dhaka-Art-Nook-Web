@@ -5,7 +5,6 @@ export type AppView =
   | 'checkout'
   | 'order-confirmation'
   | 'track-order'
-  | 'my-orders'
   | 'about'
   | 'contact'
   | 'admin';
@@ -21,6 +20,7 @@ export interface ProductVariant {
 export interface Product {
   id: string;
   title: string;
+  name?: string;
   slug?: string;
   categoryId: string;
   categoryName: string;
@@ -55,6 +55,7 @@ export interface Coupon {
   minOrderAmount: number;
   active: boolean;
   description?: string;
+  expiresAt?: string | null;
 }
 
 export interface PaymentMethod {
@@ -63,6 +64,7 @@ export interface PaymentMethod {
   type: 'cod' | 'mobile_wallet';
   accountNumber?: string;
   accountType: 'None' | 'Personal' | 'Agent' | 'Merchant';
+  paymentAction?: 'None' | 'Send Money' | 'Payment' | 'Cash Out';
   instructions: string;
   requiresTrxId: boolean;
   active: boolean;
@@ -70,6 +72,8 @@ export interface PaymentMethod {
 }
 
 export interface StorefrontSettings {
+  storeName?: string;
+  announcementText?: string;
   logoUrl: string;
   heroHeadline: string;
   heroSubtitle: string;
@@ -78,7 +82,9 @@ export interface StorefrontSettings {
   heroCtaCategory?: string;
   deliveryChargeInsideDhaka: number;
   deliveryChargeOutsideDhaka: number;
+  freeDeliveryMinOrder?: number;
   storePhone: string;
+  whatsappNumber?: string;
   storeAddress: string;
   instagramUrl: string;
   aboutTitle: string;
@@ -111,8 +117,8 @@ export interface OrderItem {
 
 export interface Order {
   id: string;
+  orderNumber?: string;
   trackingCode: string;
-  userId?: string | null;
   customerName: string;
   customerPhone: string;
   customerEmail?: string | null;
@@ -129,16 +135,29 @@ export interface Order {
   paymentMethodName: string;
   senderNumber?: string;
   trxId?: string;
+  paymentVerified?: boolean;
   paymentStatus: PaymentStatus;
   status: OrderStatus;
   adminNote?: string;
+  courierTrackingCode?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   createdAtMs?: number;
 }
 
+export interface CustomerSummary {
+  phone: string;
+  name: string;
+  latestAddress: string;
+  deliveryZone: DeliveryZone;
+  orderCount: number;
+  totalSpent: number;
+  lastOrderMs: number;
+}
+
 export interface TrackingRecord {
   orderId: string;
+  orderNumber?: string;
   trackingCode: string;
   customerName: string;
   customerPhone: string;
@@ -163,7 +182,6 @@ export interface TrackingRecord {
 export interface Review {
   id: string;
   productId: string;
-  userId: string;
   authorName: string;
   rating: number;
   comment: string;
@@ -181,12 +199,6 @@ export interface ContactMessage {
   status: 'Unread' | 'Resolved';
   createdAt?: unknown;
   createdAtMs?: number;
-}
-
-export interface AdminUser {
-  email: string;
-  addedBy: string;
-  createdAt?: unknown;
 }
 
 export interface CartItem {

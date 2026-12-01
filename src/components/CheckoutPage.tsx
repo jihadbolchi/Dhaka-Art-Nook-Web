@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Tag, Wallet } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import type {
   CartItem,
   Coupon,
@@ -13,14 +12,13 @@ import {
   formatBDT,
   validateCheckoutForm,
 } from '../utils/commerce';
-import { validatePromoCode } from '../services/storeService';
+import { validatePromoCode } from '../services/dbService';
 import { SafeImage } from './SafeImage';
 
 interface CheckoutPageProps {
   items: CartItem[];
   settings: StorefrontSettings;
   paymentMethods: PaymentMethod[];
-  currentUser: User | null;
   onBackToShop: () => void;
   onSubmitOrder: (payload: {
     customerName: string;
@@ -40,17 +38,14 @@ export function CheckoutPage({
   items,
   settings,
   paymentMethods,
-  currentUser,
   onBackToShop,
   onSubmitOrder,
 }: CheckoutPageProps) {
   const activePaymentMethods = paymentMethods.filter((pm) => pm.active);
 
-  const [customerName, setCustomerName] = useState(
-    currentUser?.displayName || ''
-  );
+  const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [customerEmail, setCustomerEmail] = useState(currentUser?.email || '');
+  const [customerEmail, setCustomerEmail] = useState('');
   const [deliveryZone, setDeliveryZone] =
     useState<DeliveryZone>('inside_dhaka');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -196,7 +191,7 @@ export function CheckoutPage({
         <button
           type="button"
           onClick={onBackToShop}
-          className="px-5 py-2.5 bg-[#00685B] text-white text-sm font-semibold rounded-lg"
+          className="px-5 py-2.5 bg-[#0B6E68] text-white text-sm font-semibold rounded-xl hover:bg-[#085550]"
         >
           Browse Shop
         </button>
@@ -209,7 +204,7 @@ export function CheckoutPage({
       <button
         type="button"
         onClick={onBackToShop}
-        className="inline-flex items-center gap-2 text-sm font-semibold text-[#64748B] hover:text-[#00685B] transition-colors"
+        className="inline-flex items-center gap-2 text-sm font-semibold text-[#475569] hover:text-[#0B6E68] transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         Continue Shopping
@@ -228,7 +223,7 @@ export function CheckoutPage({
         {/* Left: Customer, Delivery & Payment */}
         <div className="lg:col-span-7 space-y-6">
           {/* Customer Details */}
-          <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+          <section className="bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 sm:p-6 space-y-4">
             <h2 className="font-display font-bold text-lg text-[#0F172A]">
               1. Delivery Information
             </h2>
@@ -248,7 +243,7 @@ export function CheckoutPage({
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="e.g. Tasnim Rahman"
-                  className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                  className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
                 />
               </div>
 
@@ -266,7 +261,7 @@ export function CheckoutPage({
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="01XXXXXXXXX"
-                  className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                  className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
                 />
               </div>
             </div>
@@ -284,7 +279,7 @@ export function CheckoutPage({
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
 
@@ -297,8 +292,8 @@ export function CheckoutPage({
                 <label
                   className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-colors ${
                     deliveryZone === 'inside_dhaka'
-                      ? 'border-[#00685B] bg-[#00685B]/5'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      ? 'border-[#0B6E68] bg-[#0B6E68]/5'
+                      : 'border-white/90 bg-white/75 hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
@@ -307,13 +302,13 @@ export function CheckoutPage({
                       name="deliveryZone"
                       checked={deliveryZone === 'inside_dhaka'}
                       onChange={() => setDeliveryZone('inside_dhaka')}
-                      className="accent-[#00685B]"
+                      className="accent-[#0B6E68]"
                     />
                     <span className="text-sm font-semibold text-[#0F172A]">
                       Inside Dhaka
                     </span>
                   </div>
-                  <span className="text-sm font-bold text-[#00685B] tabular-nums">
+                  <span className="text-sm font-bold text-[#0B6E68] tabular-nums">
                     {formatBDT(settings.deliveryChargeInsideDhaka)}
                   </span>
                 </label>
@@ -321,8 +316,8 @@ export function CheckoutPage({
                 <label
                   className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-colors ${
                     deliveryZone === 'outside_dhaka'
-                      ? 'border-[#00685B] bg-[#00685B]/5'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      ? 'border-[#0B6E68] bg-[#0B6E68]/5'
+                      : 'border-white/90 bg-white/75 hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
@@ -331,13 +326,13 @@ export function CheckoutPage({
                       name="deliveryZone"
                       checked={deliveryZone === 'outside_dhaka'}
                       onChange={() => setDeliveryZone('outside_dhaka')}
-                      className="accent-[#00685B]"
+                      className="accent-[#0B6E68]"
                     />
                     <span className="text-sm font-semibold text-[#0F172A]">
                       Outside Dhaka
                     </span>
                   </div>
-                  <span className="text-sm font-bold text-[#00685B] tabular-nums">
+                  <span className="text-sm font-bold text-[#0B6E68] tabular-nums">
                     {formatBDT(settings.deliveryChargeOutsideDhaka)}
                   </span>
                 </label>
@@ -358,7 +353,7 @@ export function CheckoutPage({
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
                 placeholder="House, Road, Area, Thana / District"
-                className="w-full p-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                className="w-full p-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
 
@@ -375,15 +370,15 @@ export function CheckoutPage({
                 value={orderNote}
                 onChange={(e) => setOrderNote(e.target.value)}
                 placeholder="Any delivery timing or color notes"
-                className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#00685B]"
+                className="w-full h-11 px-3.5 bg-white/85 border border-white/90 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
           </section>
 
           {/* Payment Method */}
-          <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+          <section className="bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <Wallet className="w-5 h-5 text-[#00685B]" />
+              <Wallet className="w-5 h-5 text-[#0B6E68]" />
               <h2 className="font-display font-bold text-lg text-[#0F172A]">
                 2. Payment Method
               </h2>
@@ -397,8 +392,8 @@ export function CheckoutPage({
                     key={method.id}
                     className={`rounded-xl border transition-colors ${
                       isSelected
-                        ? 'border-[#00685B] bg-[#00685B]/[0.03]'
-                        : 'border-slate-200 bg-white'
+                        ? 'border-[#0B6E68] bg-[#0B6E68]/[0.04]'
+                        : 'border-white/90 bg-white/75'
                     }`}
                   >
                     <label className="flex items-center justify-between p-4 cursor-pointer">
@@ -408,7 +403,7 @@ export function CheckoutPage({
                           name="paymentMethod"
                           checked={isSelected}
                           onChange={() => setSelectedMethodId(method.id)}
-                          className="accent-[#00685B] w-4 h-4"
+                          className="accent-[#0B6E68] w-4 h-4"
                         />
                         <span className="font-semibold text-sm text-[#0F172A]">
                           {method.name}
@@ -417,6 +412,9 @@ export function CheckoutPage({
                       {method.accountType !== 'None' && (
                         <span className="text-xs font-medium text-[#64748B]">
                           {method.accountType}
+                          {method.paymentAction && method.paymentAction !== 'None'
+                            ? ` · ${method.paymentAction}`
+                            : ''}
                         </span>
                       )}
                     </label>
@@ -424,14 +422,18 @@ export function CheckoutPage({
                     {isSelected && (
                       <div className="px-4 pb-4 pt-1 border-t border-slate-200/70 space-y-3">
                         {method.accountNumber && (
-                          <div className="bg-[#F8FAFC] border border-slate-200 rounded-lg p-3 text-sm space-y-1">
+                          <div className="bg-white/80 border border-white rounded-lg p-3 text-sm space-y-1">
                             <p className="font-semibold text-[#0F172A]">
                               {method.name} Number:{' '}
-                              <span className="font-mono text-[#00685B]">
+                              <span className="font-mono text-[#0B6E68]">
                                 {method.accountNumber}
                               </span>{' '}
                               <span className="text-xs text-[#64748B]">
-                                ({method.accountType})
+                                ({method.accountType}
+                                {method.paymentAction && method.paymentAction !== 'None'
+                                  ? ` · ${method.paymentAction}`
+                                  : ''}
+                                )
                               </span>
                             </p>
                             <p className="text-xs text-[#64748B] leading-relaxed">
@@ -462,7 +464,7 @@ export function CheckoutPage({
                                 value={senderNumber}
                                 onChange={(e) => setSenderNumber(e.target.value)}
                                 placeholder="01XXXXXXXXX"
-                                className="w-full h-11 px-3.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#00685B]"
+                                className="w-full h-11 px-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0B6E68]"
                               />
                             </div>
                             <div>
@@ -479,7 +481,7 @@ export function CheckoutPage({
                                 value={trxId}
                                 onChange={(e) => setTrxId(e.target.value)}
                                 placeholder="e.g. BKS84A91X2"
-                                className="w-full h-11 px-3.5 bg-white border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:border-[#00685B]"
+                                className="w-full h-11 px-3.5 bg-white border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:border-[#0B6E68]"
                               />
                             </div>
                           </div>
@@ -494,7 +496,7 @@ export function CheckoutPage({
         </div>
 
         {/* Right: Order Summary & Promo Code */}
-        <aside className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24">
+        <aside className="lg:col-span-5 bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24">
           <h2 className="font-display font-bold text-lg text-[#0F172A]">
             Order Summary
           </h2>
@@ -537,7 +539,7 @@ export function CheckoutPage({
               htmlFor="promo-code"
               className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]"
             >
-              <Tag className="w-3.5 h-3.5 text-[#FF7A00]" />
+              <Tag className="w-3.5 h-3.5 text-[#E06D2B]" />
               Promo / Coupon Code
             </label>
             <div className="flex gap-2">
@@ -547,13 +549,13 @@ export function CheckoutPage({
                 value={promoInput}
                 onChange={(e) => setPromoInput(e.target.value)}
                 placeholder="Enter promo code"
-                className="flex-1 h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-lg text-sm uppercase focus:bg-white focus:outline-none focus:border-[#00685B]"
+                className="flex-1 h-10 px-3 bg-white/85 border border-white/90 rounded-xl text-sm uppercase focus:bg-white focus:outline-none focus:border-[#0B6E68]"
               />
               {appliedCoupon ? (
                 <button
                   type="button"
                   onClick={handleRemovePromo}
-                  className="px-4 h-10 bg-slate-100 text-[#0F172A] text-xs font-semibold rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap"
+                  className="px-4 h-10 bg-slate-100 text-[#0F172A] text-xs font-semibold rounded-xl hover:bg-slate-200 transition-colors whitespace-nowrap"
                 >
                   Remove
                 </button>
@@ -562,7 +564,7 @@ export function CheckoutPage({
                   type="button"
                   disabled={checkingPromo}
                   onClick={handleApplyPromo}
-                  className="px-4 h-10 bg-[#0F172A] text-white text-xs font-semibold rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
+                  className="px-4 h-10 bg-[#0F172A] text-white text-xs font-semibold rounded-xl hover:bg-slate-800 transition-colors whitespace-nowrap"
                 >
                   {checkingPromo ? 'Checking...' : 'Apply'}
                 </button>
@@ -572,7 +574,7 @@ export function CheckoutPage({
               <p
                 className={`text-xs font-medium ${
                   appliedCoupon && !summary.couponError
-                    ? 'text-[#00685B]'
+                    ? 'text-[#0B6E68]'
                     : 'text-red-600'
                 }`}
               >
@@ -588,7 +590,7 @@ export function CheckoutPage({
               <span className="tabular-nums">{formatBDT(summary.subtotal)}</span>
             </div>
             {summary.discountAmount > 0 && (
-              <div className="flex justify-between text-[#00685B] font-medium">
+              <div className="flex justify-between text-[#0B6E68] font-medium">
                 <span>Promo Discount ({appliedCoupon?.code})</span>
                 <span className="tabular-nums">
                   - {formatBDT(summary.discountAmount)}
@@ -609,7 +611,7 @@ export function CheckoutPage({
             </div>
             <div className="flex justify-between pt-3 border-t border-slate-200 font-display font-bold text-lg text-[#0F172A]">
               <span>Total Payable</span>
-              <span className="text-[#00685B] tabular-nums">
+              <span className="text-[#0B6E68] tabular-nums">
                 {formatBDT(summary.total)}
               </span>
             </div>
@@ -627,7 +629,7 @@ export function CheckoutPage({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-12 bg-[#FF7A00] hover:bg-[#E06B00] text-white font-semibold text-sm rounded-lg transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60"
+            className="w-full h-12 bg-[#E06D2B] hover:bg-[#C85B1E] text-white font-semibold text-sm rounded-xl transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>

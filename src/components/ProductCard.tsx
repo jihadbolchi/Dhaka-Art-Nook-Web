@@ -30,11 +30,11 @@ export function ProductCard({
   );
 
   return (
-    <article className="group bg-white border border-slate-200/90 rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <article className="group bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/75 hover:shadow-[0_14px_36px_rgb(0,0,0,0.07)]">
       <button
         type="button"
         onClick={() => onSelect(product)}
-        className="relative aspect-[4/3] w-full bg-[#F8FAFC] overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00685B]"
+        className="relative aspect-[4/3] w-full bg-[#F5EFE6]/70 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E68]"
         aria-label={`View details for ${product.title}`}
       >
         <SafeImage
@@ -57,7 +57,7 @@ export function ProductCard({
           <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-[#64748B]">
             <span className="truncate">{product.categoryName}</span>
             {discountPct > 0 && !isOutOfStock && (
-              <span className="font-semibold text-[#FF7A00] shrink-0 tabular-nums">
+              <span className="font-semibold text-[#E06D2B] shrink-0 tabular-nums">
                 -{discountPct}%
               </span>
             )}
@@ -68,7 +68,7 @@ export function ProductCard({
             onClick={() => onSelect(product)}
             className="text-left block w-full focus-visible:outline-none"
           >
-            <h3 className="font-display font-semibold text-sm sm:text-base text-[#0F172A] leading-snug line-clamp-2 group-hover:text-[#00685B] transition-colors">
+            <h3 className="font-display font-semibold text-sm sm:text-base text-[#0F172A] leading-snug line-clamp-2 group-hover:text-[#0B6E68] transition-colors">
               {product.title}
             </h3>
           </button>
@@ -83,9 +83,9 @@ export function ProductCard({
           )}
         </div>
 
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <div className="pt-2 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-baseline gap-1.5 min-w-0">
-            <span className="font-display font-bold text-sm sm:text-base text-[#00685B] tabular-nums whitespace-nowrap">
+            <span className="font-display font-bold text-sm sm:text-base text-[#0B6E68] tabular-nums whitespace-nowrap">
               {formatBDT(pricing.effectivePrice)}
             </span>
             {pricing.effectivePrice < pricing.regularPrice && (
@@ -104,10 +104,10 @@ export function ProductCard({
                 ? `${product.title} is out of stock`
                 : `Add ${product.title} to cart`
             }
-            className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               isOutOfStock
                 ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                : 'bg-[#00685B] text-white hover:bg-[#005248]'
+                : 'bg-[#0B6E68] text-white hover:bg-[#085550]'
             }`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />

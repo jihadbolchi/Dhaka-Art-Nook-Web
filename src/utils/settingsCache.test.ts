@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INITIAL_SETTINGS } from '../seedData';
 import {
-  parseFirestoreRestSettings,
+  parseFirestoreSettingsDoc,
   readCachedStorefrontSettings,
   resolveInitialHeroState,
   sanitizeStorefrontSettings,
@@ -118,25 +118,32 @@ test('shouldPreloadHeroImageSwap only requests preload when next safe URL differ
   assert.equal(shouldPreloadHeroImageSwap('https://imgh.in/host/32g111', ''), false);
 });
 
-test('parseFirestoreRestSettings decodes Firestore REST document fields cleanly', () => {
-  const restDoc = {
-    fields: {
-      heroHeadline: { stringValue: 'Custom Studio Banner' },
-      heroSubtitle: { stringValue: 'Fresh resin & pigments.' },
-      heroImageUrl: { stringValue: 'https://imgh.in/host/32g111' },
-      heroCtaText: { stringValue: 'Shop Resin' },
-      heroCtaCategory: { stringValue: 'cat-resin' },
-      deliveryChargeInsideDhaka: { integerValue: '80' },
-      deliveryChargeOutsideDhaka: { integerValue: '130' },
-    },
+test('parseFirestoreSettingsDoc decodes Firestore settings/site fields cleanly', () => {
+  const firestoreDoc = {
+    storeName: 'Dhaka Art Nook',
+    announcementText: 'Eid Sale Live!',
+    heroTitle: 'Custom Studio Banner',
+    heroSubtitle: 'Fresh resin & pigments.',
+    heroImageUrl: 'https://imgh.in/host/32g111',
+    heroCtaText: 'Shop Resin',
+    heroCtaCategory: 'cat-resin',
+    contactPhone: '01626523338',
+    whatsappNumber: '8801626523338',
+    address: 'Dhaka New Market City Complex, Dhaka 1205',
+    insideDhakaCharge: 80,
+    outsideDhakaCharge: 130,
+    freeDeliveryMinOrder: 0,
   };
 
-  const parsed = parseFirestoreRestSettings(restDoc, INITIAL_SETTINGS);
+  const parsed = parseFirestoreSettingsDoc(firestoreDoc, INITIAL_SETTINGS);
   assert.ok(parsed);
   assert.equal(parsed.heroHeadline, 'Custom Studio Banner');
+  assert.equal(parsed.announcementText, 'Eid Sale Live!');
   assert.equal(parsed.heroImageUrl, 'https://imgh.in/host/32g111');
   assert.equal(parsed.heroCtaCategory, 'cat-resin');
   assert.equal(parsed.deliveryChargeInsideDhaka, 80);
+  assert.equal(parsed.freeDeliveryMinOrder, 0);
 
-  assert.equal(parseFirestoreRestSettings({ error: { code: 404 } }, INITIAL_SETTINGS), null);
+  assert.equal(parseFirestoreSettingsDoc(null, INITIAL_SETTINGS), null);
+  assert.equal(parseFirestoreSettingsDoc({ error: 'Not found' }, INITIAL_SETTINGS), null);
 });
