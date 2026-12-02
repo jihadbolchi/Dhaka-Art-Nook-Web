@@ -540,3 +540,37 @@ export function slugifyId(input: string): string {
     .replace(/^-+|-+$/g, '');
   return base || `item-${Date.now()}`;
 }
+
+export function formatFirestoreUiError(
+  err: unknown,
+  fallback = 'Unable to complete this action right now.'
+): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        error?: unknown;
+        authInfo?: { userId?: string | null };
+      };
+      const inner = typeof parsed.error === 'string' ? parsed.error : '';
+      if (
+        inner.toLowerCase().includes('permission') ||
+        inner.toLowerCase().includes('insufficient')
+      ) {
+        if (!parsed.authInfo?.userId) {
+          return 'Firebase admin session required. Click "Connect with Google" at the top of the dashboard (or enable Anonymous Auth in Firebase Console) to save changes.';
+        }
+        return 'Missing or insufficient Firestore permissions for this operation.';
+      }
+      if (inner) return inner;
+    } catch {
+      return trimmed;
+    }
+  }
+
+  return trimmed;
+}
+

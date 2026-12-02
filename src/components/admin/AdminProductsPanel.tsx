@@ -13,6 +13,7 @@ import {
 import type { Category, Product, ProductVariant } from '../../types';
 import {
   formatBDT,
+  formatFirestoreUiError,
   getTotalProductStock,
   safeImageUrl,
   slugifyId,
@@ -143,9 +144,7 @@ export function AdminProductsPanel({
       }
       setEditing(null);
     } catch (err) {
-      setStatusMsg(
-        err instanceof Error ? err.message : 'Failed to save product.'
-      );
+      setStatusMsg(formatFirestoreUiError(err, 'Failed to save product.'));
     } finally {
       setSaving(false);
     }
@@ -157,9 +156,7 @@ export function AdminProductsPanel({
       onProductsChanged(products.filter((p) => p.id !== productId));
       setConfirmDeleteId(null);
     } catch (err) {
-      setStatusMsg(
-        err instanceof Error ? err.message : 'Failed to delete product.'
-      );
+      setStatusMsg(formatFirestoreUiError(err, 'Failed to delete product.'));
     }
   };
 
@@ -210,9 +207,7 @@ export function AdminProductsPanel({
         products.map((p) => (p.id === prod.id ? updatedProduct : p))
       );
     } catch (err) {
-      setStatusMsg(
-        err instanceof Error ? err.message : 'Failed to update stock.'
-      );
+      setStatusMsg(formatFirestoreUiError(err, 'Failed to update stock.'));
     } finally {
       setMatrixBusyKey(null);
     }

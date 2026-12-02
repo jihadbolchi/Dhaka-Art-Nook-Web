@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Instagram, MapPin, Phone, Send } from 'lucide-react';
 import type { StorefrontSettings } from '../types';
+import { formatFirestoreUiError } from '../utils/commerce';
 import { submitContactMessage } from '../services/dbService';
 
 interface ContactPageProps {
@@ -44,7 +45,7 @@ export function ContactPage({ settings }: ContactPageProps) {
       setMessage('');
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to send message right now.'
+        formatFirestoreUiError(err, 'Unable to send message right now.')
       );
     } finally {
       setSubmitting(false);

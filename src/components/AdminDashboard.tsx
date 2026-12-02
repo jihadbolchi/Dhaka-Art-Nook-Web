@@ -34,6 +34,7 @@ import {
   collectLowStockAlerts,
   type LowStockAlertItem,
 } from '../utils/adminAnalytics';
+import { formatFirestoreUiError } from '../utils/commerce';
 import {
   ensureAdminFirebaseSession,
   fetchAllOrdersAdmin,
@@ -175,27 +176,17 @@ export function AdminDashboard({
         (r): r is PromiseRejectedResult => r.status === 'rejected'
       );
       if (firstRejection) {
-        const raw =
-          firstRejection.reason instanceof Error
-            ? firstRejection.reason.message
-            : String(firstRejection.reason);
-        let clean = raw;
-        if (raw.trim().startsWith('{')) {
-          try {
-            const parsed = JSON.parse(raw) as { error?: string };
-            if (parsed.error) clean = parsed.error;
-          } catch {
-            // Keep raw string
-          }
-        }
-        setActionError(clean || 'Some admin records could not be loaded.');
+        setActionError(
+          formatFirestoreUiError(
+            firstRejection.reason,
+            'Some admin records could not be loaded.'
+          )
+        );
       }
     } catch (err) {
       if (mountedRef.current) {
         setActionError(
-          err instanceof Error
-            ? err.message
-            : 'Some admin records could not be loaded.'
+          formatFirestoreUiError(err, 'Some admin records could not be loaded.')
         );
       }
     } finally {
@@ -343,17 +334,7 @@ export function AdminDashboard({
         )
       );
     } catch (err) {
-      const raw = err instanceof Error ? err.message : 'Failed to update order.';
-      let clean = raw;
-      if (raw.trim().startsWith('{')) {
-        try {
-          const parsed = JSON.parse(raw) as { error?: string };
-          if (parsed.error) clean = parsed.error;
-        } catch {
-          // keep raw
-        }
-      }
-      setActionError(clean);
+      setActionError(formatFirestoreUiError(err, 'Failed to update order.'));
     }
   };
 
@@ -390,9 +371,7 @@ export function AdminDashboard({
         products.map((p) => (p.id === target.id ? updatedProduct : p))
       );
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Failed to adjust stock.'
-      );
+      setActionError(formatFirestoreUiError(err, 'Failed to adjust stock.'));
     }
   };
 
@@ -406,9 +385,7 @@ export function AdminDashboard({
       );
     } catch (err) {
       setActionError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to update contact message status.'
+        formatFirestoreUiError(err, 'Failed to update contact message status.')
       );
     }
   };

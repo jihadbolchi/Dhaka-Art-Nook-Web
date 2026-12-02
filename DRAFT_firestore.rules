@@ -48,7 +48,7 @@ service cloud.firestore {
           'id', 'name', 'title', 'slug', 'categoryId', 'categoryName', 'description',
           'imageUrl', 'images', 'regularPrice', 'offerPrice', 'stock',
           'isFeatured', 'featured', 'bestSeller', 'isDeal', 'isActive', 'active',
-          'variants', 'createdAt', 'updatedAt'
+          'variants', 'lastOrderId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && (
@@ -78,7 +78,8 @@ service cloud.firestore {
         && (('isActive' in data && data.isActive is bool) || ('active' in data && data.active is bool))
         && (!('isActive' in data) || data.isActive is bool)
         && (!('active' in data) || data.active is bool)
-        && data.variants is list && data.variants.size() <= 30 && (data.variants.size() == 0 || data.variants[0] is map);
+        && data.variants is list && data.variants.size() <= 30 && (data.variants.size() == 0 || data.variants[0] is map)
+        && isOptionalString(data, 'lastOrderId', 128);
     }
 
     function isValidPaymentMethod(data) {
@@ -117,39 +118,46 @@ service cloud.firestore {
     function isValidOrder(data) {
       return data is map
         && data.keys().hasAll([
-          'id', 'orderNumber', 'customerName', 'customerPhone',
+          'customerName', 'customerPhone',
           'deliveryZone', 'deliveryAddress', 'items',
-          'subtotal', 'discountAmount', 'deliveryCharge', 'total',
-          'paymentMethodId', 'paymentMethodName', 'paymentVerified', 'paymentStatus', 'status'
+          'subtotal', 'deliveryCharge', 'total',
+          'paymentStatus', 'status'
         ])
         && data.keys().hasOnly([
-          'id', 'orderNumber', 'trackingCode', 'customerName', 'customerPhone',
+          'id', 'orderNumber', 'trackingCode', 'trackingKey', 'customerName', 'customerPhone',
           'customerEmail', 'deliveryZone', 'deliveryAddress', 'orderNote',
           'items', 'subtotal', 'discountAmount', 'couponCode',
-          'deliveryCharge', 'total', 'paymentMethodId', 'paymentMethodName',
+          'deliveryCharge', 'total', 'paymentMethodId', 'paymentMethodName', 'paymentMethod',
           'senderNumber', 'trxId', 'paymentVerified', 'paymentStatus', 'status',
           'adminNote', 'courierTrackingCode', 'createdAtMs', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.id)
-        && data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 32 && data.orderNumber.matches('^DAN-[0-9A-Z]+$')
-        && (!('trackingCode' in data) || (data.trackingCode is string && data.trackingCode == data.orderNumber))
+        && (!('id' in data) || isValidId(data.id))
+        && ('orderNumber' in data || 'trackingCode' in data)
+        && (!('orderNumber' in data) || (data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 32 && data.orderNumber.matches('^DAN-[0-9A-Z]+$')))
+        && (!('trackingCode' in data) || (data.trackingCode is string && data.trackingCode.size() >= 4 && data.trackingCode.size() <= 32 && (!('orderNumber' in data) || data.trackingCode == data.orderNumber)))
+        && isOptionalString(data, 'trackingKey', 128)
         && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
-        && data.customerPhone is string && data.customerPhone.size() >= 10 && data.customerPhone.size() <= 24
+        && data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 24
         && isOptionalString(data, 'customerEmail', 160)
         && data.deliveryZone in ['inside_dhaka', 'outside_dhaka']
         && data.deliveryAddress is string && data.deliveryAddress.size() >= 5 && data.deliveryAddress.size() <= 500
         && isOptionalString(data, 'orderNote', 500)
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map
         && data.subtotal is number && data.subtotal > 0 && data.subtotal <= 10000000
-        && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= data.subtotal
+        && (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= data.subtotal))
         && isOptionalString(data, 'couponCode', 32)
         && data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 2000
-        && data.total is number && data.total >= 0 && data.total == (data.subtotal - data.discountAmount + data.deliveryCharge)
-        && isValidId(data.paymentMethodId)
-        && data.paymentMethodName is string && data.paymentMethodName.size() >= 2 && data.paymentMethodName.size() <= 100
+        && data.total is number && data.total >= 0
+        && (
+          (!('discountAmount' in data) && data.total == (data.subtotal + data.deliveryCharge))
+          || ('discountAmount' in data && data.total == (data.subtotal - data.discountAmount + data.deliveryCharge))
+        )
+        && (!('paymentMethodId' in data) || isValidId(data.paymentMethodId))
+        && isOptionalString(data, 'paymentMethodName', 100)
+        && isOptionalString(data, 'paymentMethod', 100)
         && isOptionalString(data, 'senderNumber', 32)
         && isOptionalString(data, 'trxId', 64)
-        && data.paymentVerified is bool
+        && (!('paymentVerified' in data) || data.paymentVerified is bool)
         && data.paymentStatus in ['COD', 'Pending Verification', 'Verified', 'Rejected']
         && data.status in ['Pending Approval', 'Confirmed', 'Packaged', 'Shipped', 'Delivered', 'Cancelled']
         && isOptionalString(data, 'adminNote', 500)
@@ -256,21 +264,22 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(productId) && isValidProduct(incoming()) && incoming().id == productId;
       allow update: if isValidId(productId)
         && isValidProduct(incoming())
-        && incoming().id == existing().id
+        && incoming().id == productId
+        && (!('id' in existing()) || incoming().id == existing().id)
         && (
           (
             isSignedIn()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'title', 'slug', 'categoryId', 'categoryName', 'description',
+              'id', 'name', 'title', 'slug', 'categoryId', 'categoryName', 'description',
               'imageUrl', 'images', 'regularPrice', 'offerPrice', 'stock',
               'isFeatured', 'featured', 'bestSeller', 'isDeal', 'isActive', 'active',
-              'variants', 'updatedAt'
+              'variants', 'lastOrderId', 'updatedAt'
             ])
           )
           || (
             incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'updatedAt'])
             && incoming().stock is number
-            && incoming().stock <= existing().stock
+            && (!('stock' in existing()) || incoming().stock <= existing().stock)
           )
         );
       allow delete: if isSignedIn() && isValidId(productId);
@@ -310,15 +319,24 @@ service cloud.firestore {
       allow list: if isBoundedQuery();
       allow create: if isValidId(orderId)
         && isValidOrder(incoming())
+        && 'id' in incoming()
         && incoming().id == orderId
+        && 'orderNumber' in incoming()
+        && 'discountAmount' in incoming()
+        && 'paymentMethodId' in incoming()
+        && 'paymentMethodName' in incoming()
+        && incoming().paymentMethodName.size() >= 2
+        && incoming().customerPhone.size() >= 10
         && incoming().status == 'Pending Approval'
+        && 'paymentVerified' in incoming()
         && incoming().paymentVerified == false
         && incoming().paymentStatus in ['COD', 'Pending Verification'];
       allow update: if isSignedIn()
         && isValidId(orderId)
         && isValidOrder(incoming())
-        && incoming().id == existing().id
-        && incoming().orderNumber == existing().orderNumber
+        && (!('id' in existing()) || incoming().id == existing().id)
+        && (!('orderNumber' in existing()) || incoming().orderNumber == existing().orderNumber)
+        && (!('trackingCode' in existing()) || incoming().trackingCode == existing().trackingCode)
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'paymentStatus', 'paymentVerified', 'adminNote', 'courierTrackingCode', 'updatedAt'
         ]);

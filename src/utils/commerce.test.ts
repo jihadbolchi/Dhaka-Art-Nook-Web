@@ -7,6 +7,7 @@ import {
   deductStockFromProduct,
   filterAndSortProducts,
   formatBDT,
+  formatFirestoreUiError,
   FREE_DELIVERY_THRESHOLD,
   getCatalogMaxPrice,
   getEffectivePrice,
@@ -541,6 +542,36 @@ test('filterAndSortProducts and getSearchSuggestions support category, BDT range
   assert.deepEqual(
     suggestions.map((p) => p.id),
     ['p-2', 'p-3']
+  );
+});
+
+test('formatFirestoreUiError unwraps JSON FirestoreErrorInfo cleanly', () => {
+  const unauthErr = new Error(
+    JSON.stringify({
+      error: 'Missing or insufficient permissions.',
+      authInfo: { userId: null },
+      operationType: 'write',
+      path: 'products/prod-soy-wax',
+    })
+  );
+  assert.match(formatFirestoreUiError(unauthErr), /Connect with Google/);
+
+  const authedErr = new Error(
+    JSON.stringify({
+      error: 'Missing or insufficient permissions.',
+      authInfo: { userId: 'uid-123' },
+      operationType: 'update',
+      path: 'orders/ord-1',
+    })
+  );
+  assert.equal(
+    formatFirestoreUiError(authedErr),
+    'Missing or insufficient Firestore permissions for this operation.'
+  );
+
+  assert.equal(
+    formatFirestoreUiError(new Error('Network timeout')),
+    'Network timeout'
   );
 });
 

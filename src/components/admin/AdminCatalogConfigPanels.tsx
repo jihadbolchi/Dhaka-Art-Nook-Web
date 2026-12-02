@@ -15,7 +15,12 @@ import type {
   StorefrontSettings,
 } from '../../types';
 import { isCouponExpired } from '../../utils/adminAnalytics';
-import { formatBDT, safeImageUrl, slugifyId } from '../../utils/commerce';
+import {
+  formatBDT,
+  formatFirestoreUiError,
+  safeImageUrl,
+  slugifyId,
+} from '../../utils/commerce';
 import {
   changeAdminPassword,
   deleteCategoryAdmin,
@@ -73,9 +78,7 @@ export function AdminCategoriesPanel({
       setImageUrl('');
       setEditingId(null);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to save category.'
-      );
+      setErrorMsg(formatFirestoreUiError(err, 'Failed to save category.'));
     } finally {
       setSaving(false);
     }
@@ -95,9 +98,7 @@ export function AdminCategoriesPanel({
       await Promise.all(reindexed.map((c) => saveCategoryAdmin(c)));
     } catch (err) {
       onCategoriesChanged(prevCategories);
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to reorder categories.'
-      );
+      setErrorMsg(formatFirestoreUiError(err, 'Failed to reorder categories.'));
     }
   };
 
@@ -111,7 +112,7 @@ export function AdminCategoriesPanel({
       );
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to toggle category visibility.'
+        formatFirestoreUiError(err, 'Failed to toggle category visibility.')
       );
     }
   };
@@ -280,9 +281,7 @@ export function AdminCategoriesPanel({
                         setConfirmDeleteId(null);
                       } catch (err) {
                         setErrorMsg(
-                          err instanceof Error
-                            ? err.message
-                            : 'Failed to delete category.'
+                          formatFirestoreUiError(err, 'Failed to delete category.')
                         );
                       }
                     }}
@@ -369,9 +368,7 @@ export function AdminCouponsPanel({
       setDescription('');
       setExpiresAt('');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to save coupon.'
-      );
+      setErrorMsg(formatFirestoreUiError(err, 'Failed to save coupon.'));
     }
   };
 
@@ -384,9 +381,7 @@ export function AdminCouponsPanel({
         coupons.map((c) => (c.code === coupon.code ? updated : c))
       );
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to toggle coupon.'
-      );
+      setErrorMsg(formatFirestoreUiError(err, 'Failed to toggle coupon.'));
     }
   };
 
@@ -554,9 +549,7 @@ export function AdminCouponsPanel({
                           setConfirmDeleteCode(null);
                         } catch (err) {
                           setErrorMsg(
-                            err instanceof Error
-                              ? err.message
-                              : 'Failed to delete coupon.'
+                            formatFirestoreUiError(err, 'Failed to delete coupon.')
                           );
                         }
                       }}
@@ -641,9 +634,7 @@ export function AdminPaymentsPanel({
         sortOrder: paymentMethods.length + 2,
       });
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to save payment method.'
-      );
+      setErrorMsg(formatFirestoreUiError(err, 'Failed to save payment method.'));
     }
   };
 
@@ -825,9 +816,7 @@ export function AdminPaymentsPanel({
                     );
                   } catch (err) {
                     setErrorMsg(
-                      err instanceof Error
-                        ? err.message
-                        : 'Failed to update payment method.'
+                      formatFirestoreUiError(err, 'Failed to update payment method.')
                     );
                   }
                 }}
@@ -860,9 +849,10 @@ export function AdminPaymentsPanel({
                         setConfirmDeleteId(null);
                       } catch (err) {
                         setErrorMsg(
-                          err instanceof Error
-                            ? err.message
-                            : 'Failed to delete payment method.'
+                          formatFirestoreUiError(
+                            err,
+                            'Failed to delete payment method.'
+                          )
                         );
                       }
                     }}
@@ -948,7 +938,7 @@ export function AdminSettingsPanel({
       setSavedNotice(true);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to save storefront settings.'
+        formatFirestoreUiError(err, 'Failed to save storefront settings.')
       );
     } finally {
       setSaving(false);
@@ -976,7 +966,7 @@ export function AdminSettingsPanel({
       setPwSaved(true);
     } catch (err) {
       setPwError(
-        err instanceof Error ? err.message : 'Unable to update admin password.'
+        formatFirestoreUiError(err, 'Unable to update admin password.')
       );
     } finally {
       setPwSaving(false);

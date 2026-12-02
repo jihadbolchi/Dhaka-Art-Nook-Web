@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -651,6 +652,15 @@ export async function placeCustomerOrder(params: {
   const existingOrdersSnap = await getDocs(
     query(collection(db, 'orders'), limit(250))
   ).catch(() => null);
+  const catalogProbe = await getDocs(
+    query(collection(db, 'products'), limit(1))
+  ).catch(() => null);
+  const promoProbe = params.couponCode
+    ? await getDocs(query(collection(db, 'promo_codes'), limit(1))).catch(() => null)
+    : null;
+  const catalogUnseeded = catalogProbe !== null && catalogProbe.empty;
+  const promoUnseeded = promoProbe !== null && promoProbe.empty;
+
   const nextSeq = 1001 + (existingOrdersSnap ? existingOrdersSnap.size : 0);
   const orderNumber = `DAN-${nextSeq}`;
   const orderId = `ord-${nextSeq}-${Math.random().toString(36).slice(2, 6)}`;
@@ -662,6 +672,8 @@ export async function placeCustomerOrder(params: {
     : null;
 
   let createdOrder: Order | null = null;
+  let resolvedForLocalUpdate: { productId: string; variantId?: string; quantity: number }[] = [];
+  let hadFirestoreProducts = false;
 
   try {
     await runTransaction(db, async (tx) => {
@@ -679,14 +691,22 @@ export async function placeCustomerOrder(params: {
         uniqueProductIds.map((pid) => tx.get(doc(db, 'products', pid)))
       );
 
+      const existingProductIds = new Set<string>();
       const liveCatalog: Product[] = [];
       for (const snap of productSnaps) {
         if (snap.exists()) {
+          existingProductIds.add(snap.id);
           liveCatalog.push(
             mapProductDoc(snap.id, snap.data() as Record<string, unknown>)
           );
         }
       }
+      hadFirestoreProducts = existingProductIds.size > 0;
+
+      const authoritativeCatalog =
+        liveCatalog.length === 0 && catalogUnseeded
+          ? INITIAL_PRODUCTS.filter((p) => uniqueProductIds.includes(p.id))
+          : liveCatalog;
 
       let liveCoupon: Coupon | null = null;
       if (cleanPromoCode) {
@@ -696,17 +716,27 @@ export async function placeCustomerOrder(params: {
             promoSnap.id,
             promoSnap.data() as Record<string, unknown>
           );
+        } else if (promoUnseeded) {
+          liveCoupon =
+            INITIAL_COUPONS.find((c) => c.code === cleanPromoCode && c.active) ??
+            null;
         }
       }
 
       const authoritative = resolveAuthoritativeOrder({
         items: params.items,
-        catalogProducts: liveCatalog,
+        catalogProducts: authoritativeCatalog,
         deliveryZone: params.deliveryZone,
         settings: liveSettings,
         coupon: liveCoupon,
         paymentMethod: params.paymentMethod,
       });
+
+      resolvedForLocalUpdate = authoritative.resolvedItems.map((i) => ({
+        productId: i.productId,
+        variantId: i.variantId,
+        quantity: i.quantity,
+      }));
 
       const orderItemsPayload = authoritative.resolvedItems.map((it) => {
         const entry: Record<string, unknown> = {
@@ -758,6 +788,7 @@ export async function placeCustomerOrder(params: {
       tx.set(doc(db, 'orders', orderId), firestoreOrderPayload);
 
       for (const product of liveCatalog) {
+        if (!existingProductIds.has(product.id)) continue;
         const orderedForProd = authoritative.resolvedItems
           .filter((i) => i.productId === product.id)
           .map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
@@ -822,11 +853,22 @@ export async function placeCustomerOrder(params: {
   }
 
   let updatedProducts = params.currentProducts;
-  try {
-    const fresh = await fetchProducts(false);
-    if (fresh.length > 0) updatedProducts = fresh;
-  } catch {
-    // Keep previous list if refresh skipped
+  if (hadFirestoreProducts) {
+    try {
+      const fresh = await fetchProducts(false);
+      if (fresh.length > 0) updatedProducts = fresh;
+    } catch {
+      // Keep previous list if refresh skipped
+    }
+  } else {
+    updatedProducts = params.currentProducts.map((product) => {
+      const orderedForProd = resolvedForLocalUpdate
+        .filter((i) => i.productId === product.id)
+        .map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
+      return orderedForProd.length > 0
+        ? deductStockFromProduct(product, orderedForProd)
+        : product;
+    });
   }
 
   return { order: createdOrder, updatedProducts };
@@ -1019,6 +1061,8 @@ export async function saveProductAdmin(
   const payload: Record<string, unknown> = buildProductPayload(product);
   if (isNew) {
     payload.createdAt = serverTimestamp();
+  } else {
+    payload.lastOrderId = deleteField();
   }
   try {
     await setDoc(doc(db, 'products', product.id), payload, { merge: !isNew });
