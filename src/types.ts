@@ -139,6 +139,8 @@ export interface Order {
   paymentStatus: PaymentStatus;
   status: OrderStatus;
   adminNote?: string;
+  customerNote?: string;
+  courierName?: string;
   courierTrackingCode?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -174,6 +176,9 @@ export interface TrackingRecord {
   trxId?: string;
   paymentStatus: PaymentStatus;
   status: OrderStatus;
+  courierName?: string;
+  courierTrackingCode?: string;
+  customerNote?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   createdAtMs?: number;

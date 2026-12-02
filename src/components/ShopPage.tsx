@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { SlidersHorizontal, X } from 'lucide-react';
 import type { Category, Product } from '../types';
 import {
   type CatalogSortOption,
@@ -40,6 +41,14 @@ export function ShopPage({
   const [inStockOnly, setInStockOnly] = useState(false);
   const [sortBy, setSortBy] = useState<CatalogSortOption>('featured');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const catBarRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    scrollLeft: number;
+    moved: boolean;
+  }>({ active: false, startX: 0, scrollLeft: 0, moved: false });
 
   const parsedMinPrice = minPriceInput.trim() ? Number(minPriceInput) : null;
   const parsedMaxPrice = maxPriceInput.trim() ? Number(maxPriceInput) : null;
@@ -86,42 +95,89 @@ export function ShopPage({
     setSortBy('featured');
   };
 
+  const handleCatMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = catBarRef.current;
+    if (!el || e.button !== 0) return;
+    dragStateRef.current = {
+      active: true,
+      startX: e.pageX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const handleCatMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = catBarRef.current;
+    if (!el || !dragStateRef.current.active) return;
+    const dx = e.pageX - dragStateRef.current.startX;
+    if (Math.abs(dx) > 5) {
+      dragStateRef.current.moved = true;
+    }
+    if (dragStateRef.current.moved) {
+      el.scrollLeft = dragStateRef.current.scrollLeft - dx;
+    }
+  };
+
+  const handleCatMouseUpOrLeave = () => {
+    dragStateRef.current.active = false;
+  };
+
+  const handleCategoryClick = (catId: string) => {
+    if (dragStateRef.current.moved) {
+      dragStateRef.current.moved = false;
+      return;
+    }
+    onCategoryChange(catId);
+  };
+
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 overflow-x-hidden">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200/70 pb-5">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A]">
-            Art &amp; Craft Shop
+    <main className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 pb-8 sm:py-6 space-y-3 sm:space-y-4 overflow-x-hidden">
+      {/* Compact Header & Inline Item Count */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] tracking-tight">
+            All Products
           </h1>
-          <p className="text-sm text-[#475569] mt-1 tabular-nums">
-            Showing {filteredProducts.length} supplies
-          </p>
+          <span className="text-xs sm:text-sm font-semibold text-[#64748B] tabular-nums">
+            ({filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'})
+          </span>
         </div>
 
-        {/* Live Search */}
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search resin, gypsum, canvas..."
-            aria-label="Filter shop products by keyword"
-            className="w-full h-11 pl-10 pr-4 bg-white/65 backdrop-blur-md border border-white/80 rounded-xl text-sm text-[#0F172A] placeholder:text-[#64748B] shadow-xs focus:outline-none focus:bg-white focus:border-[#0B6E68]"
-          />
-        </div>
-      </div>
-
-      {/* Category Filter Pills */}
-      <div className="space-y-4 min-w-0">
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 max-w-full sm:overflow-x-auto no-scrollbar pb-1">
+        {searchQuery.trim() && (
           <button
             type="button"
-            onClick={() => onCategoryChange('all')}
-            className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            onClick={() => onSearchChange('')}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B6E68]/10 text-[#0B6E68] text-xs font-semibold hover:bg-[#0B6E68]/15 transition-colors"
+            aria-label={`Clear search filter ${searchQuery}`}
+          >
+            <span className="truncate max-w-[160px]">
+              Search: &ldquo;{searchQuery.trim()}&rdquo;
+            </span>
+            <X className="w-3.5 h-3.5 shrink-0" />
+          </button>
+        )}
+      </div>
+
+      {/* Single-Row Horizontal Scrollable Category Bar + Minimal Filter & Sort Row */}
+      <div className="space-y-2.5 min-w-0">
+        <div
+          ref={catBarRef}
+          onMouseDown={handleCatMouseDown}
+          onMouseMove={handleCatMouseMove}
+          onMouseUp={handleCatMouseUpOrLeave}
+          onMouseLeave={handleCatMouseUpOrLeave}
+          role="region"
+          aria-label="Product categories"
+          className="flex flex-nowrap items-center gap-2 w-full overflow-x-auto no-scrollbar scroll-smooth touch-pan-x select-none pb-0.5 cursor-grab active:cursor-grabbing"
+        >
+          <button
+            type="button"
+            onClick={() => handleCategoryClick('all')}
+            aria-pressed={selectedCategoryId === 'all'}
+            className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
               selectedCategoryId === 'all'
-                ? 'bg-[#0B6E68] text-white shadow-xs'
-                : 'bg-white/60 backdrop-blur-md text-[#475569] border border-white/80 hover:text-[#0B6E68] hover:bg-white/80'
+                ? 'bg-[#0B6E68] text-white border-[#0B6E68] shadow-xs'
+                : 'bg-white/70 backdrop-blur-md text-[#475569] border-white/80 hover:text-[#0B6E68] hover:bg-white'
             }`}
           >
             All Categories
@@ -132,11 +188,12 @@ export function ShopPage({
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => onCategoryChange(cat.id)}
-                className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                onClick={() => handleCategoryClick(cat.id)}
+                aria-pressed={selectedCategoryId === cat.id}
+                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                   selectedCategoryId === cat.id
-                    ? 'bg-[#0B6E68] text-white shadow-xs'
-                    : 'bg-white/60 backdrop-blur-md text-[#475569] border border-white/80 hover:text-[#0B6E68] hover:bg-white/80'
+                    ? 'bg-[#0B6E68] text-white border-[#0B6E68] shadow-xs'
+                    : 'bg-white/70 backdrop-blur-md text-[#475569] border-white/80 hover:text-[#0B6E68] hover:bg-white'
                 }`}
               >
                 {cat.name}
@@ -145,13 +202,13 @@ export function ShopPage({
         </div>
 
         {/* Mobile Compact Filter Trigger + Sort Bar */}
-        <div className="flex md:hidden items-center justify-between gap-2 bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-2.5">
+        <div className="flex md:hidden items-center justify-between gap-2 bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_6px_24px_rgb(0,0,0,0.04)] rounded-xl p-1.5">
           <button
             type="button"
             onClick={() => setMobileFiltersOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 h-10 bg-white/85 border border-white rounded-xl text-xs font-semibold text-[#0F172A]"
+            className="inline-flex items-center gap-1.5 px-3 h-9 bg-white/90 border border-slate-200/70 rounded-lg text-xs font-semibold text-[#0F172A]"
           >
-            <SlidersHorizontal className="w-4 h-4 text-[#0B6E68]" />
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#0B6E68]" />
             <span>
               Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
             </span>
@@ -161,7 +218,7 @@ export function ShopPage({
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as CatalogSortOption)}
             aria-label="Sort products mobile"
-            className="h-10 px-3 bg-white/85 border border-white rounded-xl text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#0B6E68]"
+            className="h-9 px-2.5 bg-white/90 border border-slate-200/70 rounded-lg text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#0B6E68]"
           >
             <option value="featured">Sort: Featured</option>
             <option value="price-asc">Price: Low to High</option>
@@ -170,15 +227,15 @@ export function ShopPage({
           </select>
         </div>
 
-        {/* Desktop Multi-Criteria Filter Toolbar */}
-        <div className="hidden md:flex flex-wrap items-center justify-between gap-4 bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-3.5">
-          <div className="flex flex-wrap items-center gap-4">
+        {/* Desktop Minimal Filter & Sort Bar */}
+        <div className="hidden md:flex flex-wrap items-center justify-between gap-3 bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_6px_24px_rgb(0,0,0,0.04)] rounded-xl px-3.5 py-2">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#0B6E68]" />
-              Price Range (৳):
+              Price (৳):
             </span>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <input
                 type="number"
                 min={0}
@@ -187,7 +244,7 @@ export function ShopPage({
                 onChange={(e) => setMinPriceInput(e.target.value)}
                 placeholder="Min ৳"
                 aria-label="Minimum price in BDT"
-                className="w-24 h-9 px-2.5 bg-white/85 border border-white rounded-lg text-xs text-[#0F172A] tabular-nums focus:outline-none focus:border-[#0B6E68]"
+                className="w-20 h-8 px-2 bg-white/90 border border-slate-200/70 rounded-lg text-xs text-[#0F172A] tabular-nums focus:outline-none focus:border-[#0B6E68]"
               />
               <span className="text-xs text-[#64748B]">–</span>
               <input
@@ -198,7 +255,7 @@ export function ShopPage({
                 onChange={(e) => setMaxPriceInput(e.target.value)}
                 placeholder={`Max ${formatBDT(catalogMaxPrice)}`}
                 aria-label="Maximum price in BDT"
-                className="w-28 h-9 px-2.5 bg-white/85 border border-white rounded-lg text-xs text-[#0F172A] tabular-nums focus:outline-none focus:border-[#0B6E68]"
+                className="w-28 h-8 px-2 bg-white/90 border border-slate-200/70 rounded-lg text-xs text-[#0F172A] tabular-nums focus:outline-none focus:border-[#0B6E68]"
               />
             </div>
 
@@ -211,19 +268,19 @@ export function ShopPage({
                 value={sliderValue}
                 onChange={(e) => setMaxPriceInput(e.target.value)}
                 aria-label="Maximum price slider"
-                className="w-28 accent-[#0B6E68] cursor-pointer"
+                className="w-24 accent-[#0B6E68] cursor-pointer"
               />
               <span className="text-xs text-[#64748B] tabular-nums whitespace-nowrap">
                 Up to {formatBDT(sliderValue)}
               </span>
             </div>
 
-            <label className="inline-flex items-center gap-2 px-3 h-9 bg-white/85 border border-white rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer select-none">
+            <label className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-white/90 border border-slate-200/70 rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={inStockOnly}
                 onChange={(e) => setInStockOnly(e.target.checked)}
-                className="accent-[#0B6E68] w-4 h-4"
+                className="accent-[#0B6E68] w-3.5 h-3.5"
               />
               <span>In Stock Only</span>
             </label>
@@ -234,7 +291,7 @@ export function ShopPage({
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as CatalogSortOption)}
               aria-label="Sort products"
-              className="h-9 px-3 bg-white/85 border border-white rounded-lg text-xs sm:text-sm text-[#0F172A] focus:outline-none focus:border-[#0B6E68]"
+              className="h-8 px-2.5 bg-white/90 border border-slate-200/70 rounded-lg text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#0B6E68]"
             >
               <option value="featured">Sort: Featured</option>
               <option value="price-asc">Price: Low to High</option>
@@ -246,7 +303,7 @@ export function ShopPage({
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex items-center gap-1 px-3 h-9 text-xs font-semibold text-[#E06D2B] hover:bg-white rounded-lg transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 h-8 text-xs font-semibold text-[#E06D2B] hover:bg-white rounded-lg transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
                 Clear
@@ -257,9 +314,11 @@ export function ShopPage({
       </div>
 
       {/* Mobile Slide-Over Filter Drawer */}
-      {mobileFiltersOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs md:hidden no-print"
+      {mobileFiltersOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs md:hidden no-print"
           role="dialog"
           aria-modal="true"
           aria-label="Catalog Filters"
@@ -376,8 +435,9 @@ export function ShopPage({
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* Product Grid */}
       {filteredProducts.length === 0 ? (

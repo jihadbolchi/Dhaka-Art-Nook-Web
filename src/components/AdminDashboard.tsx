@@ -312,9 +312,11 @@ export function AdminDashboard({
       status: OrderStatus;
       paymentStatus: PaymentStatus;
       adminNote?: string;
+      customerNote?: string;
+      courierName?: string;
       courierTrackingCode?: string;
     }
-  ) => {
+  ): Promise<boolean> => {
     setActionError(null);
     try {
       await updateOrderAdmin(order, updates);
@@ -327,14 +329,18 @@ export function AdminDashboard({
                 paymentStatus: updates.paymentStatus,
                 paymentVerified: updates.paymentStatus === 'Verified',
                 adminNote: updates.adminNote ?? o.adminNote,
+                customerNote: updates.customerNote ?? o.customerNote,
+                courierName: updates.courierName ?? o.courierName,
                 courierTrackingCode:
                   updates.courierTrackingCode ?? o.courierTrackingCode,
               }
             : o
         )
       );
+      return true;
     } catch (err) {
       setActionError(formatFirestoreUiError(err, 'Failed to update order.'));
+      return false;
     }
   };
 

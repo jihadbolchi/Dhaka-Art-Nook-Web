@@ -129,7 +129,7 @@ service cloud.firestore {
           'items', 'subtotal', 'discountAmount', 'couponCode',
           'deliveryCharge', 'total', 'paymentMethodId', 'paymentMethodName', 'paymentMethod',
           'senderNumber', 'trxId', 'paymentVerified', 'paymentStatus', 'status',
-          'adminNote', 'courierTrackingCode', 'createdAtMs', 'createdAt', 'updatedAt'
+          'adminNote', 'customerNote', 'courierName', 'courierTrackingCode', 'createdAtMs', 'createdAt', 'updatedAt'
         ])
         && (!('id' in data) || isValidId(data.id))
         && ('orderNumber' in data || 'trackingCode' in data)
@@ -161,6 +161,8 @@ service cloud.firestore {
         && data.paymentStatus in ['COD', 'Pending Verification', 'Verified', 'Rejected']
         && data.status in ['Pending Approval', 'Confirmed', 'Packaged', 'Shipped', 'Delivered', 'Cancelled']
         && isOptionalString(data, 'adminNote', 500)
+        && isOptionalString(data, 'customerNote', 500)
+        && isOptionalString(data, 'courierName', 80)
         && isOptionalString(data, 'courierTrackingCode', 80)
         && (!('createdAtMs' in data) || data.createdAtMs is number);
     }
@@ -338,7 +340,7 @@ service cloud.firestore {
         && (!('orderNumber' in existing()) || incoming().orderNumber == existing().orderNumber)
         && (!('trackingCode' in existing()) || incoming().trackingCode == existing().trackingCode)
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'paymentStatus', 'paymentVerified', 'adminNote', 'courierTrackingCode', 'updatedAt'
+          'status', 'paymentStatus', 'paymentVerified', 'adminNote', 'customerNote', 'courierName', 'courierTrackingCode', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isValidId(orderId);
     }

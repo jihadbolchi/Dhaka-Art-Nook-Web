@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Palette } from 'lucide-react';
 import { safeImageUrl } from '../utils/commerce';
 
@@ -18,13 +18,10 @@ export function SafeImage({
   priority = false,
 }: SafeImageProps) {
   const cleanUrl = safeImageUrl(src);
-  const [failed, setFailed] = useState(!cleanUrl);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const isBroken = !cleanUrl || failedUrl === cleanUrl;
 
-  useEffect(() => {
-    setFailed(!cleanUrl);
-  }, [cleanUrl]);
-
-  if (failed || !cleanUrl) {
+  if (isBroken) {
     return (
       <div
         className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#FDFBF7] via-[#F5EFE6] to-[#E6F2F0] text-[#0B6E68] p-4 text-center select-none"
@@ -43,13 +40,14 @@ export function SafeImage({
 
   return (
     <img
+      key={cleanUrl}
       src={cleanUrl}
       alt={alt}
       referrerPolicy="no-referrer"
       loading={priority ? 'eager' : 'lazy'}
       decoding={priority ? 'sync' : 'async'}
       fetchPriority={priority ? 'high' : 'auto'}
-      onError={() => setFailed(true)}
+      onError={() => setFailedUrl(cleanUrl)}
       className={className}
     />
   );

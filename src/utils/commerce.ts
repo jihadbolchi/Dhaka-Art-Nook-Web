@@ -42,14 +42,145 @@ export function safeImageUrl(url?: string | null): string {
   if (!trimmed || trimmed.startsWith('//') || /[\s"'<>]/.test(trimmed.slice(0, 12))) {
     return '';
   }
-  if (
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('http://') ||
-    (trimmed.startsWith('/') && !trimmed.startsWith('//'))
-  ) {
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('https://')) {
+    return `https://${trimmed.slice(8)}`;
+  }
+  if (lower.startsWith('http://')) {
+    return `http://${trimmed.slice(7)}`;
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     return LEGACY_ASSET_REMAP[trimmed] ?? trimmed;
   }
   return '';
+}
+
+function extractImageSrcFromEmbed(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+
+  // Match HTML embed snippets such as <img src="..."> or <a ...><img src='...' /></a>
+  const imgSrcMatch = trimmed.match(
+    /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'<>`]+))/i
+  );
+  if (imgSrcMatch) {
+    return (imgSrcMatch[1] ?? imgSrcMatch[2] ?? imgSrcMatch[3] ?? '').trim();
+  }
+
+  // Match BBCode embed snippets such as [img]https://...[/img]
+  const bbCodeMatch = trimmed.match(/\[img\]([\s\S]*?)\[\/img\]/i);
+  if (bbCodeMatch && bbCodeMatch[1]) {
+    return bbCodeMatch[1].trim();
+  }
+
+  // Match Markdown image syntax ![alt](https://...)
+  const mdMatch = trimmed.match(/!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/);
+  if (mdMatch && mdMatch[1]) {
+    return mdMatch[1].trim();
+  }
+
+  return trimmed;
+}
+
+function isLocalHttpHost(urlAfterHttp: string): boolean {
+  const host = urlAfterHttp.split('/')[0]?.toLowerCase() ?? '';
+  return (
+    host === 'localhost' ||
+    host.startsWith('localhost:') ||
+    host === '127.0.0.1' ||
+    host.startsWith('127.0.0.1:')
+  );
+}
+
+export function cleanProductImageUrlInput(
+  raw: string,
+  options?: { ensureHttps?: boolean }
+): string {
+  const extracted = extractImageSrcFromEmbed(raw);
+  if (!extracted) return '';
+
+  const lower = extracted.toLowerCase();
+  if (lower.startsWith('https://')) {
+    return `https://${extracted.slice(8)}`;
+  }
+  if (lower.startsWith('http://')) {
+    const rest = extracted.slice(7);
+    return isLocalHttpHost(rest) ? `http://${rest}` : `https://${rest}`;
+  }
+
+  if (!options?.ensureHttps) {
+    return extracted;
+  }
+
+  if (extracted.startsWith('//')) {
+    return `https://${extracted.slice(2)}`;
+  }
+  if (extracted.startsWith('/')) {
+    return extracted;
+  }
+  // Keep explicit non-HTTP schemes untouched so safeImageUrl rejects unsafe URLs
+  if (/^[a-z][a-z0-9+.-]*:/i.test(extracted)) {
+    return extracted;
+  }
+  return `https://${extracted}`;
+}
+
+export function resolvePreviewImageUrl(raw: string): string {
+  const cleaned = cleanProductImageUrlInput(raw);
+  if (!cleaned) return '';
+  if (
+    cleaned.startsWith('https://') ||
+    cleaned.startsWith('http://') ||
+    cleaned.startsWith('/')
+  ) {
+    return safeImageUrl(cleaned);
+  }
+  // Preview bare domain URLs like i.ibb.co/abc/photo.jpg immediately while typing
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(?:\/|\?|#|$)/i.test(cleaned)) {
+    return safeImageUrl(cleanProductImageUrlInput(cleaned, { ensureHttps: true }));
+  }
+  return '';
+}
+
+export function getImageHostViewerWarning(rawUrl: string): string | null {
+  const normalized = cleanProductImageUrlInput(rawUrl, { ensureHttps: true });
+  if (!normalized || normalized.startsWith('/')) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.toLowerCase();
+
+  if (host === 'ibb.co' || host === 'www.ibb.co') {
+    return 'This looks like an ImgBB webpage viewer link (ibb.co), not a direct image file. Paste the "Direct link" starting with https://i.ibb.co/... instead.';
+  }
+  if (host === 'freeimage.host' || host === 'www.freeimage.host') {
+    return 'This looks like a Freeimage webpage link (freeimage.host), not a direct image file. Paste the "Direct link" starting with https://iili.io/... instead.';
+  }
+  if (
+    host === 'postimg.cc' ||
+    host === 'www.postimg.cc' ||
+    host === 'postimages.org' ||
+    host === 'www.postimages.org'
+  ) {
+    return 'This looks like a Postimages webpage link, not a direct image file. Paste the "Direct link" starting with https://i.postimg.cc/... instead.';
+  }
+  if (host === 'imgur.com' || host === 'www.imgur.com' || host === 'm.imgur.com') {
+    return 'This looks like an Imgur webpage link, not a direct image file. Paste the direct image URL starting with https://i.imgur.com/... instead.';
+  }
+  if (host === 'prnt.sc' || host === 'prntscr.com' || host === 'www.prntscr.com') {
+    return 'This looks like a Lightshot webpage link (prnt.sc), not a direct image file URL.';
+  }
+  if (host === 'drive.google.com' && path.includes('/file/')) {
+    return 'Google Drive /file/ links are webpage viewers and will not render inside <img> tags. Use a direct image host like ImgBB (i.ibb.co) or Freeimage (iili.io).';
+  }
+
+  return null;
 }
 
 export function getEffectivePrice(
@@ -374,6 +505,43 @@ export interface CheckoutFormInput {
   itemsCount: number;
 }
 
+export function isValidBangladeshPhone(phone: string): boolean {
+  const normalized = normalizePhone(phone);
+  return /^01[3-9]\d{8}$/.test(normalized);
+}
+
+export function formatTrxIdInput(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 32);
+}
+
+export function getWalletActionLabel(
+  method: Pick<PaymentMethod, 'accountType' | 'paymentAction'>
+): string {
+  if (method.paymentAction && method.paymentAction !== 'None') {
+    return method.paymentAction;
+  }
+  if (method.accountType === 'Personal') {
+    return 'Send Money';
+  }
+  if (method.accountType === 'Merchant') {
+    return 'Payment';
+  }
+  if (method.accountType === 'Agent') {
+    return 'Cash Out';
+  }
+  return 'Send Money';
+}
+
+export function formatWalletAccountBadge(
+  method: Pick<PaymentMethod, 'accountType' | 'paymentAction'>
+): string {
+  const action = getWalletActionLabel(method);
+  if (method.accountType && method.accountType !== 'None') {
+    return `${method.accountType} - ${action}`;
+  }
+  return action;
+}
+
 export function validateCheckoutForm(input: CheckoutFormInput): string | null {
   if (input.itemsCount <= 0) {
     return 'Your cart is empty.';
@@ -392,12 +560,14 @@ export function validateCheckoutForm(input: CheckoutFormInput): string | null {
     return 'Please select a payment method.';
   }
   if (input.paymentMethod.requiresTrxId) {
-    const senderDigits = normalizePhone(input.senderNumber);
-    if (senderDigits.length < 10) {
+    if (!input.senderNumber.trim()) {
       return `Please enter your ${input.paymentMethod.name} sender number.`;
     }
-    if (input.trxId.trim().length < 4) {
-      return `Please enter your ${input.paymentMethod.name} Transaction ID (TrxID).`;
+    if (!isValidBangladeshPhone(input.senderNumber)) {
+      return `Please enter a valid 11-digit Bangladeshi ${input.paymentMethod.name} number (e.g. 017XXXXXXXX).`;
+    }
+    if (formatTrxIdInput(input.trxId).length < 4) {
+      return `Please enter a valid ${input.paymentMethod.name} Transaction ID (TrxID).`;
     }
   }
   return null;

@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Download,
+  MessageSquareText,
   Package,
   Search,
   Truck,
@@ -9,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { Order, OrderStatus, TrackingRecord } from '../types';
 import { formatBDT, normalizePhone } from '../utils/commerce';
+import { getTrackOrderLogistics } from '../utils/courier';
 import { lookupOrderTracking } from '../services/dbService';
 
 interface TrackOrderPageProps {
@@ -26,6 +30,33 @@ const STEPS: OrderStatus[] = [
   'Shipped',
   'Delivered',
 ];
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below
+    }
+  }
+
+  if (typeof document === 'undefined') return false;
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 export function TrackOrderPage({
   localOrders,
@@ -55,6 +86,44 @@ export function TrackOrderPage({
     Boolean(initialTrackingCode && initialPhone)
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const cleanCode = initialTrackingCode.trim().toUpperCase();
+    const cleanPhone = normalizePhone(initialPhone);
+    if (!cleanCode || !cleanPhone) return;
+
+    let active = true;
+    lookupOrderTracking(cleanCode, cleanPhone).then((remote) => {
+      if (active && remote) {
+        setFoundRecords([remote]);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialTrackingCode, initialPhone]);
+
+  const handleCopyTrackingCode = async (key: string, code: string) => {
+    const ok = await copyTextToClipboard(code);
+    if (!ok) return;
+    setCopiedKey(key);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedKey((current) => (current === key ? null : current));
+    }, 2200);
+  };
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -182,10 +251,14 @@ export function TrackOrderPage({
       {foundRecords.map((record) => {
         const currentStepIdx = STEPS.indexOf(record.status);
         const isCancelled = record.status === 'Cancelled';
+        const logistics = getTrackOrderLogistics(record);
+        const recordKey =
+          'orderId' in record ? record.orderId : record.id || record.trackingCode;
+        const isCopied = copiedKey === recordKey;
 
         return (
           <article
-            key={record.trackingCode}
+            key={recordKey}
             className="bg-white/65 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl p-5 sm:p-6 space-y-6"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/70 pb-4">
@@ -252,6 +325,97 @@ export function TrackOrderPage({
                   })}
                 </div>
               </div>
+            )}
+
+            {/* Courier Info Box */}
+            {logistics.hasCourierInfo && (
+              <section
+                aria-label="Courier delivery details"
+                className="bg-[#F0F9F8] border border-[#0B6E68]/20 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-[#0B6E68]/10 text-[#0B6E68] flex items-center justify-center shrink-0 mt-0.5">
+                    <Truck className="w-4 h-4" />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    {logistics.courierName && (
+                      <p className="text-sm font-semibold text-[#0F172A]">
+                        Shipped via:{' '}
+                        <span className="text-[#0B6E68] font-bold">
+                          {logistics.courierName}
+                        </span>
+                      </p>
+                    )}
+                    {logistics.courierTrackingCode && (
+                      <p className="text-xs text-[#475569] break-all">
+                        Courier Tracking Code:{' '}
+                        <span className="font-mono font-bold text-[#0F172A] select-all">
+                          {logistics.courierTrackingCode}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {logistics.courierTrackingCode && (
+                  <div className="relative inline-flex items-center shrink-0 self-start sm:self-center">
+                    {isCopied && (
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md bg-[#0F172A] text-white text-[10px] font-semibold shadow-sm whitespace-nowrap pointer-events-none"
+                      >
+                        Copied!
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyTrackingCode(
+                          recordKey,
+                          logistics.courierTrackingCode
+                        )
+                      }
+                      aria-label={`Copy courier tracking code ${logistics.courierTrackingCode}`}
+                      className={`inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                        isCopied
+                          ? 'bg-[#0B6E68] text-white border-[#0B6E68]'
+                          : 'bg-white hover:bg-slate-50 text-[#0B6E68] border-[#0B6E68]/30 hover:border-[#0B6E68]'
+                      }`}
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Code</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Message For You Box */}
+            {logistics.hasCustomerNote && (
+              <section
+                aria-label="Message For You"
+                className="bg-[#FFF7ED] border border-[#E06D2B]/30 rounded-xl p-4 space-y-1.5"
+              >
+                <div className="flex items-center gap-2">
+                  <MessageSquareText className="w-4 h-4 text-[#E06D2B] shrink-0" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#C85B1E]">
+                    Message For You
+                  </h3>
+                </div>
+                <p className="text-sm text-[#0F172A] leading-relaxed whitespace-pre-line">
+                  {logistics.customerNote}
+                </p>
+              </section>
             )}
 
             {/* Summary Items */}

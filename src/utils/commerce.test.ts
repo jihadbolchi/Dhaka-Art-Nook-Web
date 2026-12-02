@@ -4,19 +4,26 @@ import {
   buildTrackingKey,
   calculateCouponDiscount,
   calculateOrderSummary,
+  cleanProductImageUrlInput,
   deductStockFromProduct,
   filterAndSortProducts,
   formatBDT,
   formatFirestoreUiError,
+  formatTrxIdInput,
+  formatWalletAccountBadge,
   FREE_DELIVERY_THRESHOLD,
   getCatalogMaxPrice,
   getEffectivePrice,
   getFreeDeliveryProgress,
+  getImageHostViewerWarning,
   getProductPricing,
   getSearchSuggestions,
   getTotalProductStock,
+  getWalletActionLabel,
+  isValidBangladeshPhone,
   normalizePhone,
   resolveAuthoritativeOrder,
+  resolvePreviewImageUrl,
   safeImageUrl,
   slugifyId,
   validateCheckoutForm,
@@ -125,7 +132,7 @@ test('deductStockFromProduct deducts variant and total stock safely without goin
   assert.equal(updated.stock, 2);
 });
 
-test('validateCheckoutForm enforces required bKash TrxID and sender number', () => {
+test('validateCheckoutForm enforces required 11-digit BD sender number and formatted TrxID', () => {
   const bkash: PaymentMethod = {
     id: 'bkash',
     name: 'bKash',
@@ -150,17 +157,53 @@ test('validateCheckoutForm enforces required bKash TrxID and sender number', () 
     })
   );
 
+  // Reject non-BD or wrong-length sender numbers
+  assert.match(
+    validateCheckoutForm({
+      customerName: 'Nadia Islam',
+      customerPhone: '01711223344',
+      deliveryAddress: 'House 12, Dhanmondi, Dhaka',
+      paymentMethod: bkash,
+      senderNumber: '01211223344',
+      trxId: 'BKS98A76C2',
+      itemsCount: 1,
+    }) || '',
+    /11-digit Bangladeshi/
+  );
+
   assert.equal(
     validateCheckoutForm({
       customerName: 'Nadia Islam',
       customerPhone: '01711223344',
       deliveryAddress: 'House 12, Dhanmondi, Dhaka',
       paymentMethod: bkash,
-      senderNumber: '01711223344',
-      trxId: 'BKS98A76C2',
+      senderNumber: '+880 1711-223344',
+      trxId: 'bks98a76c2',
       itemsCount: 1,
     }),
     null
+  );
+});
+
+test('BD phone validator, TrxID formatter, and wallet badge helpers behave consistently', () => {
+  assert.equal(isValidBangladeshPhone('01626523338'), true);
+  assert.equal(isValidBangladeshPhone('+880 1712-345678'), true);
+  assert.equal(isValidBangladeshPhone('01234567890'), false);
+  assert.equal(isValidBangladeshPhone('017123456'), false);
+  assert.equal(isValidBangladeshPhone('017123456789'), false);
+
+  assert.equal(formatTrxIdInput('  bks-84a9 1x2  '), 'BKS84A91X2');
+  assert.equal(
+    formatWalletAccountBadge({ accountType: 'Personal', paymentAction: undefined }),
+    'Personal - Send Money'
+  );
+  assert.equal(
+    formatWalletAccountBadge({ accountType: 'Merchant', paymentAction: 'Payment' }),
+    'Merchant - Payment'
+  );
+  assert.equal(
+    getWalletActionLabel({ accountType: 'Personal', paymentAction: 'None' }),
+    'Send Money'
   );
 });
 
@@ -170,13 +213,70 @@ test('safeImageUrl blocks unsafe protocols, protocol-relative URLs, and malforme
   assert.equal(safeImageUrl('//evil.example/payload.png'), '');
   assert.equal(safeImageUrl('https:// "onclick=alert(1)'), '');
   assert.equal(safeImageUrl('http://<script>'), '');
-  assert.equal(safeImageUrl('  https://cdn.example.com/resin.jpg  '), 'https://cdn.example.com/resin.jpg');
+  assert.equal(safeImageUrl('  HTTPS://cdn.example.com/resin.jpg  '), 'https://cdn.example.com/resin.jpg');
   assert.equal(safeImageUrl('http://localhost:3000/img.png'), 'http://localhost:3000/img.png');
   assert.equal(safeImageUrl('/src/assets/hero.png'), '/src/assets/hero.png');
   assert.equal(
     safeImageUrl('/src/assets/images/product_canvas_blockprint_1795693489747.jpg'),
     '/src/assets/images/product_stretched_canvas_1795693491756.jpg'
   );
+});
+
+test('cleanProductImageUrlInput extracts HTML/BBCode/Markdown image src, trims whitespace, and ensures https', () => {
+  assert.equal(
+    cleanProductImageUrlInput('  <img src="https://i.ibb.co/abc123/resin.jpg" alt="Resin" border="0">  '),
+    'https://i.ibb.co/abc123/resin.jpg'
+  );
+  assert.equal(
+    cleanProductImageUrlInput('<a href="https://ibb.co/abc123"><img src=\'http://i.ibb.co/abc123/resin.jpg\' /></a>'),
+    'https://i.ibb.co/abc123/resin.jpg'
+  );
+  assert.equal(
+    cleanProductImageUrlInput('[url=https://ibb.co/abc][img]https://iili.io/xyz.png[/img][/url]'),
+    'https://iili.io/xyz.png'
+  );
+  assert.equal(
+    cleanProductImageUrlInput('![craft](https://i.postimg.cc/test/clay.webp)'),
+    'https://i.postimg.cc/test/clay.webp'
+  );
+  assert.equal(
+    cleanProductImageUrlInput('  i.ibb.co/abc123/resin.jpg  ', { ensureHttps: true }),
+    'https://i.ibb.co/abc123/resin.jpg'
+  );
+  assert.equal(
+    cleanProductImageUrlInput('http://localhost:3000/assets/demo.png', { ensureHttps: true }),
+    'http://localhost:3000/assets/demo.png'
+  );
+  assert.equal(
+    cleanProductImageUrlInput('/src/assets/images/product_epoxy_resin_1795693489728.jpg', {
+      ensureHttps: true,
+    }),
+    '/src/assets/images/product_epoxy_resin_1795693489728.jpg'
+  );
+  assert.equal(
+    resolvePreviewImageUrl('i.ibb.co/abc123/resin.jpg'),
+    'https://i.ibb.co/abc123/resin.jpg'
+  );
+  assert.equal(
+    cleanProductImageUrlInput('javascript:alert(1)', { ensureHttps: true }),
+    'javascript:alert(1)'
+  );
+});
+
+test('getImageHostViewerWarning flags webpage viewer links without flagging direct CDN image URLs', () => {
+  assert.ok(getImageHostViewerWarning('https://ibb.co/xyz123'));
+  assert.ok(getImageHostViewerWarning('ibb.co/xyz123'));
+  assert.ok(getImageHostViewerWarning('https://freeimage.host/i/AbCdEf'));
+  assert.ok(getImageHostViewerWarning('https://postimg.cc/AbC123'));
+  assert.ok(getImageHostViewerWarning('https://imgur.com/a/xyz'));
+  assert.ok(getImageHostViewerWarning('https://drive.google.com/file/d/12345/view'));
+
+  assert.equal(getImageHostViewerWarning('https://i.ibb.co/xyz123/craft.jpg'), null);
+  assert.equal(getImageHostViewerWarning('https://iili.io/AbCdEf.jpg'), null);
+  assert.equal(getImageHostViewerWarning('https://i.postimg.cc/AbC123/canvas.png'), null);
+  assert.equal(getImageHostViewerWarning('https://i.imgur.com/xyz.webp'), null);
+  assert.equal(getImageHostViewerWarning('/src/assets/images/product_epoxy_resin_1795693489728.jpg'), null);
+  assert.equal(getImageHostViewerWarning(''), null);
 });
 
 test('slugifyId and getTotalProductStock handle edge cases cleanly', () => {

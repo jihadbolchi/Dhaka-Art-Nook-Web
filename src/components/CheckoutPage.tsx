@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Tag, Wallet } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Check, CheckCircle2, Copy, Tag, Wallet } from 'lucide-react';
 import type {
   CartItem,
   Coupon,
@@ -10,6 +10,11 @@ import type {
 import {
   calculateOrderSummary,
   formatBDT,
+  formatTrxIdInput,
+  formatWalletAccountBadge,
+  getWalletActionLabel,
+  isValidBangladeshPhone,
+  normalizePhone,
   validateCheckoutForm,
 } from '../utils/commerce';
 import { validatePromoCode } from '../services/dbService';
@@ -61,9 +66,55 @@ export function CheckoutPage({
   );
   const [senderNumber, setSenderNumber] = useState('');
   const [trxId, setTrxId] = useState('');
+  const [senderTouched, setSenderTouched] = useState(false);
+  const [trxTouched, setTrxTouched] = useState(false);
+  const [copiedMethodId, setCopiedMethodId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyAccountNumber = async (methodId: string, accountNumber: string) => {
+    const cleanNum = accountNumber.trim();
+    if (!cleanNum) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(cleanNum);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = cleanNum;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    setCopiedMethodId(methodId);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedMethodId(null);
+      copyTimerRef.current = null;
+    }, 2000);
+  };
 
   const selectedMethod =
     activePaymentMethods.find((m) => m.id === selectedMethodId) ||
@@ -116,13 +167,18 @@ export function CheckoutPage({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (selectedMethod?.requiresTrxId) {
+      setSenderTouched(true);
+      setTrxTouched(true);
+    }
+    const cleanTrxId = formatTrxIdInput(trxId);
     const validationErr = validateCheckoutForm({
       customerName,
       customerPhone,
       deliveryAddress,
       paymentMethod: selectedMethod,
       senderNumber,
-      trxId,
+      trxId: cleanTrxId,
       itemsCount: items.length,
     });
     if (validationErr) {
@@ -146,8 +202,8 @@ export function CheckoutPage({
         orderNote,
         coupon: appliedCoupon,
         paymentMethod: selectedMethod,
-        senderNumber,
-        trxId,
+        senderNumber: normalizePhone(senderNumber) || senderNumber.trim(),
+        trxId: cleanTrxId,
       });
     } catch (err) {
       if (err instanceof Error) {
@@ -387,63 +443,207 @@ export function CheckoutPage({
             <div className="space-y-3">
               {activePaymentMethods.map((method) => {
                 const isSelected = selectedMethod?.id === method.id;
+                const isBkash =
+                  method.id.toLowerCase() === 'bkash' ||
+                  method.name.toLowerCase().includes('bkash');
+                const isWalletMethod =
+                  method.type === 'mobile_wallet' && Boolean(method.accountNumber);
+                const accountBadge = formatWalletAccountBadge(method);
+                const actionLabel = getWalletActionLabel(method);
+                const accountTypeLabel =
+                  method.accountType && method.accountType !== 'None'
+                    ? method.accountType
+                    : 'Personal';
+                const isCopied = copiedMethodId === method.id;
+                const senderValid = isValidBangladeshPhone(senderNumber);
+                const senderHasError =
+                  senderTouched &&
+                  (!senderNumber.trim() || !senderValid);
+                const formattedTrx = formatTrxIdInput(trxId);
+                const trxValid = formattedTrx.length >= 4;
+                const trxHasError = trxTouched && !trxValid;
+
                 return (
                   <div
                     key={method.id}
                     className={`rounded-xl border transition-colors ${
                       isSelected
-                        ? 'border-[#0B6E68] bg-[#0B6E68]/[0.04]'
+                        ? isBkash
+                          ? 'border-[#E2136E]/60 bg-[#FDF2F7]/45'
+                          : 'border-[#0B6E68] bg-[#0B6E68]/[0.04]'
                         : 'border-white/90 bg-white/75'
                     }`}
                   >
-                    <label className="flex items-center justify-between p-4 cursor-pointer">
-                      <div className="flex items-center gap-3">
+                    <label className="flex flex-wrap items-center justify-between gap-2 p-3.5 sm:p-4 cursor-pointer">
+                      <div className="flex items-center gap-2.5 sm:gap-3">
                         <input
                           type="radio"
                           name="paymentMethod"
                           checked={isSelected}
                           onChange={() => setSelectedMethodId(method.id)}
-                          className="accent-[#0B6E68] w-4 h-4"
+                          className={
+                            isBkash
+                              ? 'accent-[#E2136E] w-4 h-4 shrink-0'
+                              : 'accent-[#0B6E68] w-4 h-4 shrink-0'
+                          }
                         />
-                        <span className="font-semibold text-sm text-[#0F172A]">
+                        <span className="font-semibold text-sm text-[#0F172A] whitespace-nowrap">
                           {method.name}
                         </span>
                       </div>
                       {method.accountType !== 'None' && (
-                        <span className="text-xs font-medium text-[#64748B]">
-                          {method.accountType}
-                          {method.paymentAction && method.paymentAction !== 'None'
-                            ? ` · ${method.paymentAction}`
-                            : ''}
+                        <span className="text-xs font-medium text-[#64748B] whitespace-nowrap">
+                          {accountBadge}
                         </span>
                       )}
                     </label>
 
                     {isSelected && (
-                      <div className="px-4 pb-4 pt-1 border-t border-slate-200/70 space-y-3">
-                        {method.accountNumber && (
+                      <div className="px-3 sm:px-4 pb-4 pt-2 border-t border-slate-200/70 space-y-4">
+                        {isWalletMethod && method.accountNumber ? (
+                          <div
+                            className={`rounded-xl border-2 p-3 sm:p-4 space-y-3.5 shadow-xs ${
+                              isBkash
+                                ? 'border-[#E2136E]/35 bg-gradient-to-br from-[#FFF5F9] via-white to-[#FDFBF7]'
+                                : 'border-[#0B6E68]/30 bg-gradient-to-br from-[#F0FAF8] via-white to-[#FDFBF7]'
+                            }`}
+                          >
+                            {/* Top Row: Badge + Dynamic Total Payable Callout */}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                <span className="text-xs font-bold uppercase tracking-wider text-[#475569] whitespace-nowrap">
+                                  {method.name} Number
+                                </span>
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border whitespace-nowrap ${
+                                    isBkash
+                                      ? 'bg-[#E2136E]/10 text-[#B80D58] border-[#E2136E]/20'
+                                      : 'bg-[#0B6E68]/10 text-[#0B6E68] border-[#0B6E68]/20'
+                                  }`}
+                                >
+                                  ({accountBadge})
+                                </span>
+                              </div>
+
+                              <div
+                                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0B6E68]/10 border border-[#0B6E68]/25 whitespace-nowrap"
+                                aria-live="polite"
+                              >
+                                <span className="text-xs font-semibold text-[#0F172A]">
+                                  Total to Send:
+                                </span>
+                                <span className="font-display font-extrabold text-base text-[#0B6E68] tabular-nums">
+                                  {formatBDT(summary.total)}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* High-Contrast Number Card + 1-Click Copy Button */}
+                            <div
+                              className={`flex items-center justify-between gap-2 bg-white rounded-xl border px-3 sm:px-3.5 py-2.5 sm:py-3 ${
+                                isBkash
+                                  ? 'border-[#E2136E]/25'
+                                  : 'border-[#0B6E68]/25'
+                              }`}
+                            >
+                              <span
+                                data-testid="wallet-account-number"
+                                className="font-mono font-bold text-[18px] sm:text-[20px] tracking-normal sm:tracking-wider text-[#0F172A] select-all truncate"
+                              >
+                                {method.accountNumber}
+                              </span>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyAccountNumber(
+                                    method.id,
+                                    method.accountNumber || ''
+                                  )
+                                }
+                                aria-label={
+                                  isCopied
+                                    ? 'Copied!'
+                                    : `Copy ${method.name} number ${method.accountNumber}`
+                                }
+                                className={`inline-flex items-center justify-center gap-1.5 min-w-[92px] sm:min-w-[104px] shrink-0 h-9 px-3 sm:px-3.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                                  isCopied
+                                    ? 'bg-emerald-600 text-white shadow-xs'
+                                    : isBkash
+                                      ? 'bg-[#E2136E] hover:bg-[#C60F5E] text-white shadow-xs'
+                                      : 'bg-[#0B6E68] hover:bg-[#085550] text-white shadow-xs'
+                                }`}
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Copied!</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+
+                            {/* Clean 3-Step Numbered Instructions */}
+                            <ol className="space-y-2 pt-0.5 text-xs sm:text-[13px] text-[#334155]">
+                              <li className="flex items-start gap-2.5">
+                                <span
+                                  className={`w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 text-white ${
+                                    isBkash ? 'bg-[#E2136E]' : 'bg-[#0B6E68]'
+                                  }`}
+                                >
+                                  1
+                                </span>
+                                <span className="leading-relaxed">
+                                  Copy the {method.name} {accountTypeLabel} number above &amp; open your {method.name} App.
+                                </span>
+                              </li>
+                              <li className="flex items-start gap-2.5">
+                                <span
+                                  className={`w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 text-white ${
+                                    isBkash ? 'bg-[#E2136E]' : 'bg-[#0B6E68]'
+                                  }`}
+                                >
+                                  2
+                                </span>
+                                <span className="leading-relaxed">
+                                  Tap <strong className="text-[#0F172A]">{actionLabel}</strong> and send the exact{' '}
+                                  <strong className="text-[#0B6E68]">Total Payable</strong> amount shown above ({formatBDT(summary.total)}).
+                                </span>
+                              </li>
+                              <li className="flex items-start gap-2.5">
+                                <span
+                                  className={`w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 text-white ${
+                                    isBkash ? 'bg-[#E2136E]' : 'bg-[#0B6E68]'
+                                  }`}
+                                >
+                                  3
+                                </span>
+                                <span className="leading-relaxed">
+                                  Enter your <strong className="text-[#0F172A]">Sender {method.name} Number</strong> and{' '}
+                                  <strong className="text-[#0F172A]">Transaction ID (TrxID)</strong> below to confirm.
+                                </span>
+                              </li>
+                            </ol>
+                          </div>
+                        ) : method.accountNumber ? (
                           <div className="bg-white/80 border border-white rounded-lg p-3 text-sm space-y-1">
                             <p className="font-semibold text-[#0F172A]">
                               {method.name} Number:{' '}
                               <span className="font-mono text-[#0B6E68]">
                                 {method.accountNumber}
-                              </span>{' '}
-                              <span className="text-xs text-[#64748B]">
-                                ({method.accountType}
-                                {method.paymentAction && method.paymentAction !== 'None'
-                                  ? ` · ${method.paymentAction}`
-                                  : ''}
-                                )
                               </span>
                             </p>
                             <p className="text-xs text-[#64748B] leading-relaxed">
                               {method.instructions}
                             </p>
                           </div>
-                        )}
-
-                        {!method.accountNumber && (
-                          <p className="text-xs text-[#64748B]">
+                        ) : (
+                          <p className="text-xs text-[#64748B] leading-relaxed">
                             {method.instructions}
                           </p>
                         )}
@@ -460,12 +660,27 @@ export function CheckoutPage({
                               <input
                                 id="sender-number"
                                 type="tel"
+                                inputMode="numeric"
                                 required
+                                maxLength={15}
                                 value={senderNumber}
                                 onChange={(e) => setSenderNumber(e.target.value)}
+                                onBlur={() => setSenderTouched(true)}
+                                aria-invalid={senderHasError}
                                 placeholder="01XXXXXXXXX"
-                                className="w-full h-11 px-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0B6E68]"
+                                className={`w-full h-11 px-3.5 bg-white border rounded-xl text-sm font-mono focus:outline-none transition-colors ${
+                                  senderHasError
+                                    ? 'border-red-400 focus:border-red-500'
+                                    : senderValid
+                                      ? 'border-emerald-500/70 focus:border-[#0B6E68]'
+                                      : 'border-slate-200 focus:border-[#0B6E68]'
+                                }`}
                               />
+                              {senderHasError && (
+                                <p className="mt-1 text-[11px] font-medium text-red-600">
+                                  Enter a valid 11-digit BD number (e.g. 017XXXXXXXX).
+                                </p>
+                              )}
                             </div>
                             <div>
                               <label
@@ -478,11 +693,27 @@ export function CheckoutPage({
                                 id="trx-id"
                                 type="text"
                                 required
+                                maxLength={32}
                                 value={trxId}
-                                onChange={(e) => setTrxId(e.target.value)}
+                                onChange={(e) =>
+                                  setTrxId(formatTrxIdInput(e.target.value))
+                                }
+                                onBlur={() => setTrxTouched(true)}
+                                aria-invalid={trxHasError}
                                 placeholder="e.g. BKS84A91X2"
-                                className="w-full h-11 px-3.5 bg-white border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:border-[#0B6E68]"
+                                className={`w-full h-11 px-3.5 bg-white border rounded-xl text-sm font-mono uppercase focus:outline-none transition-colors ${
+                                  trxHasError
+                                    ? 'border-red-400 focus:border-red-500'
+                                    : trxValid
+                                      ? 'border-emerald-500/70 focus:border-[#0B6E68]'
+                                      : 'border-slate-200 focus:border-[#0B6E68]'
+                                }`}
                               />
+                              {trxHasError && (
+                                <p className="mt-1 text-[11px] font-medium text-red-600">
+                                  Enter the TrxID from your {method.name} confirmation SMS.
+                                </p>
+                              )}
                             </div>
                           </div>
                         )}

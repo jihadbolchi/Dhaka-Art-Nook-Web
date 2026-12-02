@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Edit3,
@@ -12,9 +13,12 @@ import {
 } from 'lucide-react';
 import type { Category, Product, ProductVariant } from '../../types';
 import {
+  cleanProductImageUrlInput,
   formatBDT,
   formatFirestoreUiError,
+  getImageHostViewerWarning,
   getTotalProductStock,
+  resolvePreviewImageUrl,
   safeImageUrl,
   slugifyId,
 } from '../../utils/commerce';
@@ -109,12 +113,18 @@ export function AdminProductsPanel({
           )
         : Math.max(0, Number(editing.stock) || 0);
 
-    const rawImages = editing.images.map((u) => u.trim()).filter(Boolean);
-    const invalidImage = rawImages.find((u) => !safeImageUrl(u));
+    const cleanedImages = editing.images
+      .map((u) => cleanProductImageUrlInput(u, { ensureHttps: true }))
+      .filter(Boolean);
+    const invalidImage = cleanedImages.find((u) => !safeImageUrl(u));
     if (invalidImage) {
-      setStatusMsg('Image URLs must start with https://, http://, or /.');
+      setStatusMsg('Image URLs must be valid https://, http://, or / paths.');
       return;
     }
+    const sanitizedImages = cleanedImages
+      .map((u) => safeImageUrl(u).slice(0, 1000))
+      .filter(Boolean)
+      .slice(0, 10);
 
     const prepared: Product = {
       ...editing,
@@ -123,7 +133,7 @@ export function AdminProductsPanel({
         : editing.id,
       slug: slugifyId(editing.title),
       categoryName: cat?.name || editing.categoryName,
-      images: rawImages.map((u) => safeImageUrl(u)).filter(Boolean),
+      images: sanitizedImages,
       stock: computedStock,
       offerPrice:
         editing.offerPrice && Number(editing.offerPrice) > 0
@@ -434,44 +444,77 @@ export function AdminProductsPanel({
             </div>
 
             <div className="space-y-2.5">
-              {editing.images.map((url, idx) => (
-                <div key={idx} className="flex items-center gap-2 sm:gap-3">
-                  <div className="w-14 h-12 rounded-lg overflow-hidden border border-slate-200 bg-white shrink-0">
-                    <SafeImage
-                      src={url}
-                      alt={`Preview ${idx + 1}`}
-                      className="w-full h-full object-cover"
-                      fallbackLabel="Preview"
-                    />
+              {editing.images.map((url, idx) => {
+                const previewSrc = resolvePreviewImageUrl(url);
+                const viewerWarning = getImageHostViewerWarning(url);
+                return (
+                  <div key={idx} className="space-y-1">
+                    <div className="flex items-center gap-2 sm:gap-3">
+                      <div className="w-14 h-12 rounded-lg overflow-hidden border border-slate-200 bg-white shrink-0">
+                        <SafeImage
+                          src={previewSrc}
+                          alt={`Preview ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                          fallbackLabel="Preview"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        inputMode="url"
+                        value={url}
+                        onChange={(e) => {
+                          const cleaned = cleanProductImageUrlInput(e.target.value);
+                          const next = [...editing.images];
+                          next[idx] = cleaned;
+                          setEditing({ ...editing, images: next });
+                        }}
+                        onBlur={(e) => {
+                          const normalized = cleanProductImageUrlInput(
+                            e.target.value,
+                            { ensureHttps: true }
+                          );
+                          if (normalized !== url) {
+                            const next = [...editing.images];
+                            next[idx] = normalized;
+                            setEditing({ ...editing, images: next });
+                          }
+                        }}
+                        placeholder="https://i.ibb.co/... or paste <img> embed code"
+                        aria-label={`Hosted product image URL ${idx + 1}`}
+                        className={`flex-1 h-10 px-3 bg-white border rounded-xl text-xs focus:outline-none ${
+                          viewerWarning
+                            ? 'border-amber-400 focus:border-amber-500'
+                            : 'border-slate-200 focus:border-[#0B6E68]'
+                        }`}
+                      />
+                      {editing.images.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditing({
+                              ...editing,
+                              images: editing.images.filter((_, i) => i !== idx),
+                            })
+                          }
+                          aria-label="Remove image URL"
+                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                    {viewerWarning && (
+                      <p
+                        role="alert"
+                        className="ml-16 flex items-start gap-1.5 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
+                        <span>{viewerWarning}</span>
+                      </p>
+                    )}
                   </div>
-                  <input
-                    type="url"
-                    value={url}
-                    onChange={(e) => {
-                      const next = [...editing.images];
-                      next[idx] = e.target.value;
-                      setEditing({ ...editing, images: next });
-                    }}
-                    placeholder="https://i.ibb.co/... or hosted image URL"
-                    className="flex-1 h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs"
-                  />
-                  {editing.images.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditing({
-                          ...editing,
-                          images: editing.images.filter((_, i) => i !== idx),
-                        })
-                      }
-                      aria-label="Remove image URL"
-                      className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

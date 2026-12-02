@@ -47,6 +47,7 @@ import {
 } from '../utils/authCrypto';
 import { isCouponExpired } from '../utils/adminAnalytics';
 import {
+  cleanProductImageUrlInput,
   deductStockFromProduct,
   normalizePhone,
   resolveAuthoritativeOrder,
@@ -266,6 +267,8 @@ function mapOrderDoc(id: string, data: Record<string, unknown>): Order {
     paymentStatus,
     status: (data.status as OrderStatus) || 'Pending Approval',
     adminNote: typeof data.adminNote === 'string' ? data.adminNote : '',
+    customerNote: typeof data.customerNote === 'string' ? data.customerNote : '',
+    courierName: typeof data.courierName === 'string' ? data.courierName : '',
     courierTrackingCode:
       typeof data.courierTrackingCode === 'string'
         ? data.courierTrackingCode
@@ -369,7 +372,8 @@ function buildProductPayload(product: Product) {
       : Math.max(0, Math.round(Number(product.stock) || 0));
 
   const cleanImages = (product.images || [])
-    .map((u) => safeImageUrl(u))
+    .map((u) => cleanProductImageUrlInput(u, { ensureHttps: true }))
+    .map((u) => safeImageUrl(u).slice(0, 1000))
     .filter(Boolean)
     .slice(0, 10);
   const title = product.title.trim().slice(0, 180);
@@ -890,31 +894,37 @@ export async function lookupOrderTracking(
         limit(10)
       )
     );
-    for (const d of snap.docs) {
-      const order = mapOrderDoc(d.id, d.data() as Record<string, unknown>);
-      if (normalizePhone(order.customerPhone) === cleanPhone) {
-        return {
-          orderId: order.id,
-          orderNumber: order.orderNumber,
-          trackingCode: order.trackingCode,
-          customerName: order.customerName,
-          customerPhone: order.customerPhone,
-          deliveryZone: order.deliveryZone,
-          deliveryAddress: order.deliveryAddress,
-          items: order.items,
-          subtotal: order.subtotal,
-          discountAmount: order.discountAmount,
-          couponCode: order.couponCode,
-          deliveryCharge: order.deliveryCharge,
-          total: order.total,
-          paymentMethodName: order.paymentMethodName,
-          senderNumber: order.senderNumber,
-          trxId: order.trxId,
-          paymentStatus: order.paymentStatus,
-          status: order.status,
-          createdAtMs: order.createdAtMs,
-        };
-      }
+    const matchedOrders = snap.docs
+      .map((d) => mapOrderDoc(d.id, d.data() as Record<string, unknown>))
+      .filter((order) => normalizePhone(order.customerPhone) === cleanPhone)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+
+    const order = matchedOrders[0];
+    if (order) {
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        trackingCode: order.trackingCode,
+        customerName: order.customerName,
+        customerPhone: order.customerPhone,
+        deliveryZone: order.deliveryZone,
+        deliveryAddress: order.deliveryAddress,
+        items: order.items,
+        subtotal: order.subtotal,
+        discountAmount: order.discountAmount,
+        couponCode: order.couponCode,
+        deliveryCharge: order.deliveryCharge,
+        total: order.total,
+        paymentMethodName: order.paymentMethodName,
+        senderNumber: order.senderNumber,
+        trxId: order.trxId,
+        paymentStatus: order.paymentStatus,
+        status: order.status,
+        courierName: order.courierName,
+        courierTrackingCode: order.courierTrackingCode,
+        customerNote: order.customerNote,
+        createdAtMs: order.createdAtMs,
+      };
     }
     return null;
   } catch {
@@ -1031,6 +1041,8 @@ export async function updateOrderAdmin(
     status: OrderStatus;
     paymentStatus: PaymentStatus;
     adminNote?: string;
+    customerNote?: string;
+    courierName?: string;
     courierTrackingCode?: string;
   }
 ): Promise<void> {
@@ -1039,7 +1051,12 @@ export async function updateOrderAdmin(
       status: updates.status,
       paymentStatus: updates.paymentStatus,
       paymentVerified: updates.paymentStatus === 'Verified',
-      adminNote: (updates.adminNote ?? order.adminNote ?? '').trim().slice(0, 500),
+      customerNote: (updates.customerNote ?? order.customerNote ?? '')
+        .trim()
+        .slice(0, 500),
+      courierName: (updates.courierName ?? order.courierName ?? '')
+        .trim()
+        .slice(0, 80),
       courierTrackingCode: (
         updates.courierTrackingCode ??
         order.courierTrackingCode ??

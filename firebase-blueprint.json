@@ -106,6 +106,8 @@
         "paymentStatus": { "type": "string", "enum": ["COD", "Pending Verification", "Verified", "Rejected"] },
         "status": { "type": "string", "enum": ["Pending Approval", "Confirmed", "Packaged", "Shipped", "Delivered", "Cancelled"] },
         "adminNote": { "type": "string", "maxLength": 500 },
+        "customerNote": { "type": "string", "maxLength": 500 },
+        "courierName": { "type": "string", "maxLength": 80 },
         "courierTrackingCode": { "type": "string", "maxLength": 80 },
         "createdAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },

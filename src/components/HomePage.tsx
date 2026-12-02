@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Clock, Zap } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  PackageSearch,
+  ShieldCheck,
+  Truck,
+  Wallet,
+} from 'lucide-react';
 import type { Category, Product, StorefrontSettings } from '../types';
 import { HERO_STUDIO_ASSET } from '../seedData';
-import {
-  getDiscountPercent,
-  getProductPricing,
-  getTotalProductStock,
-} from '../utils/commerce';
 import { ProductCard } from './ProductCard';
 import { SafeImage } from './SafeImage';
 
@@ -22,30 +23,6 @@ interface HomePageProps {
 
 type HomeTab = 'featured' | 'bestsellers' | 'deals' | 'all';
 
-function getDhakaMidnightRemaining(): {
-  hours: string;
-  minutes: string;
-  seconds: string;
-} {
-  // Dhaka is UTC+6 year-round
-  const now = new Date();
-  const dhakaMs = now.getTime() + 6 * 60 * 60 * 1000;
-  const dhakaDate = new Date(dhakaMs);
-  const secondsPassed =
-    dhakaDate.getUTCHours() * 3600 +
-    dhakaDate.getUTCMinutes() * 60 +
-    dhakaDate.getUTCSeconds();
-  const remaining = Math.max(0, 86400 - secondsPassed);
-  const h = Math.floor(remaining / 3600);
-  const m = Math.floor((remaining % 3600) / 60);
-  const s = remaining % 60;
-  return {
-    hours: String(h).padStart(2, '0'),
-    minutes: String(m).padStart(2, '0'),
-    seconds: String(s).padStart(2, '0'),
-  };
-}
-
 export function HomePage({
   settings,
   heroReady = true,
@@ -58,15 +35,21 @@ export function HomePage({
   const [activeTab, setActiveTab] = useState<HomeTab>('featured');
   const [selectedCategoryFilter, setSelectedCategoryFilter] =
     useState<string>('all');
-  const [countdown, setCountdown] = useState(getDhakaMidnightRemaining);
-  const catalogSectionRef = useRef<HTMLElement>(null);
+  const catBarRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    scrollLeft: number;
+    moved: boolean;
+  }>({ active: false, startX: 0, scrollLeft: 0, moved: false });
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setCountdown(getDhakaMidnightRemaining());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const tabBarRef = useRef<HTMLDivElement | null>(null);
+  const tabDragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    scrollLeft: number;
+    moved: boolean;
+  }>({ active: false, startX: 0, scrollLeft: 0, moved: false });
 
   const activeCategories = useMemo(
     () => categories.filter((c) => c.active),
@@ -76,35 +59,6 @@ export function HomePage({
     () => products.filter((p) => p.active),
     [products]
   );
-  const featuredProducts = useMemo(
-    () => activeProducts.filter((p) => p.featured),
-    [activeProducts]
-  );
-  const bestSellers = useMemo(
-    () => activeProducts.filter((p) => p.bestSeller),
-    [activeProducts]
-  );
-  const dealProducts = useMemo(
-    () =>
-      activeProducts.filter(
-        (p) =>
-          p.isDeal ||
-          (p.offerPrice !== null &&
-            p.offerPrice !== undefined &&
-            p.offerPrice < p.regularPrice)
-      ),
-    [activeProducts]
-  );
-
-  const maxDealDiscount = useMemo(() => {
-    let maxPct = 0;
-    for (const p of dealProducts) {
-      const pricing = getProductPricing(p);
-      const pct = getDiscountPercent(pricing.regularPrice, pricing.offerPrice);
-      if (pct > maxPct) maxPct = pct;
-    }
-    return maxPct;
-  }, [dealProducts]);
 
   const categoryScopedProducts = useMemo(() => {
     if (selectedCategoryFilter === 'all') return activeProducts;
@@ -138,18 +92,91 @@ export function HomePage({
       ? displayedProducts
       : displayedProducts.slice(0, 8);
 
+  const handleCatMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = catBarRef.current;
+    if (!el || e.button !== 0) return;
+    dragStateRef.current = {
+      active: true,
+      startX: e.pageX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const handleCatMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = catBarRef.current;
+    if (!el || !dragStateRef.current.active) return;
+    const dx = e.pageX - dragStateRef.current.startX;
+    if (Math.abs(dx) > 5) {
+      dragStateRef.current.moved = true;
+    }
+    if (dragStateRef.current.moved) {
+      el.scrollLeft = dragStateRef.current.scrollLeft - dx;
+    }
+  };
+
+  const handleCatMouseUpOrLeave = () => {
+    dragStateRef.current.active = false;
+  };
+
   const handleCategoryPillClick = (categoryId: string) => {
+    if (dragStateRef.current.moved) {
+      dragStateRef.current.moved = false;
+      return;
+    }
     setSelectedCategoryFilter(categoryId);
     if (categoryId !== 'all') {
       setActiveTab('all');
     }
   };
 
+  const handleTabMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = tabBarRef.current;
+    if (!el || e.button !== 0) return;
+    tabDragStateRef.current = {
+      active: true,
+      startX: e.pageX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const handleTabMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = tabBarRef.current;
+    if (!el || !tabDragStateRef.current.active) return;
+    const dx = e.pageX - tabDragStateRef.current.startX;
+    if (Math.abs(dx) > 5) {
+      tabDragStateRef.current.moved = true;
+    }
+    if (tabDragStateRef.current.moved) {
+      el.scrollLeft = tabDragStateRef.current.scrollLeft - dx;
+    }
+  };
+
+  const handleTabMouseUpOrLeave = () => {
+    tabDragStateRef.current.active = false;
+  };
+
+  const handleTabClick = (tabId: HomeTab) => {
+    if (tabDragStateRef.current.moved) {
+      tabDragStateRef.current.moved = false;
+      return;
+    }
+    setActiveTab(tabId);
+  };
+
+  const collectionTabs: { id: HomeTab; label: string }[] = [
+    { id: 'featured', label: 'Featured Products' },
+    { id: 'bestsellers', label: 'Best Sellers' },
+    { id: 'deals', label: 'Special Deals' },
+    { id: 'all', label: 'All Products' },
+  ];
+
   return (
-    <main className="space-y-8 sm:space-y-12 overflow-x-hidden">
+    <main className="space-y-6 sm:space-y-9 overflow-x-hidden">
       {/* 1. Primary Hero Section (Single Craft Studio Thumbnail) */}
       <section>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 lg:py-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-2 sm:pt-8 sm:pb-4 lg:pt-10 lg:pb-4">
           {!heroReady ? (
             <div
               className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch animate-pulse"
@@ -225,135 +252,70 @@ export function HomePage({
         </div>
       </section>
 
-      {/* 2. Flash Offer Strip with Live Countdown Timer */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="rounded-2xl bg-[#0F172A]/95 backdrop-blur-md text-white px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 border border-white/15 shadow-[0_8px_30px_rgb(0,0,0,0.08)]">
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E06D2B] text-white text-xs font-bold whitespace-nowrap shrink-0">
-              <Zap className="w-3.5 h-3.5 fill-current" />
-              Flash Offers
-            </span>
-            <p className="text-xs sm:text-sm font-medium text-slate-200">
-              {dealProducts.length} studio deals live · Up to{' '}
-              <span className="text-[#E06D2B] font-bold tabular-nums">
-                {Math.max(10, maxDealDiscount)}% off
-              </span>{' '}
-              {(settings.freeDeliveryMinOrder ?? 0) > 0
-                ? `& Free Delivery on ৳ ${(settings.freeDeliveryMinOrder ?? 0).toLocaleString('en-US')}+`
-                : '& Fast Delivery across Bangladesh'}
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
-            <div
-              className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums"
-              aria-label="Flash offer countdown"
-            >
-              <Clock className="w-3.5 h-3.5 text-[#E06D2B]" />
-              <span className="px-2 py-1 rounded bg-slate-800 text-white font-semibold">
-                {countdown.hours}h
-              </span>
-              <span className="text-slate-400">:</span>
-              <span className="px-2 py-1 rounded bg-slate-800 text-white font-semibold">
-                {countdown.minutes}m
-              </span>
-              <span className="text-slate-400">:</span>
-              <span className="px-2 py-1 rounded bg-slate-800 text-[#E06D2B] font-semibold">
-                {countdown.seconds}s
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategoryFilter('all');
-                setActiveTab('deals');
-                catalogSectionRef.current?.scrollIntoView({
-                  behavior: 'smooth',
-                });
-              }}
-              className="px-3.5 py-2 rounded-xl bg-[#0B6E68] hover:bg-[#085550] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-            >
-              View Deals
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Visual Category Pills (Frosted Glass Bento Grid, Filter on Click) */}
+      {/* 2. Compact Single-Row Horizontal Category Bar */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 overflow-x-hidden">
-        <div className="flex items-end justify-between gap-4 mb-4 sm:mb-5">
-          <div className="min-w-0">
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A]">
-              Shop by Craft Category
-            </h2>
-            <p className="text-xs sm:text-sm text-[#475569] mt-0.5">
-              Tap a craft supply category below to filter products immediately.
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-4 mb-3 sm:mb-3.5">
+          <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A]">
+            Shop by Category
+          </h2>
           <button
             type="button"
             onClick={() => onShopNow('all')}
-            className="text-xs sm:text-sm font-semibold text-[#0B6E68] hover:text-[#E06D2B] transition-colors whitespace-nowrap shrink-0"
+            className="text-xs sm:text-sm font-semibold text-[#0B6E68] hover:text-[#E06D2B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Full Shop
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 sm:gap-3">
+        <div
+          ref={catBarRef}
+          onMouseDown={handleCatMouseDown}
+          onMouseMove={handleCatMouseMove}
+          onMouseUp={handleCatMouseUpOrLeave}
+          onMouseLeave={handleCatMouseUpOrLeave}
+          role="region"
+          aria-label="Shop by category"
+          className="flex flex-nowrap items-center gap-2.5 w-full overflow-x-auto no-scrollbar scroll-smooth touch-pan-x select-none py-0.5 cursor-grab active:cursor-grabbing"
+        >
           <button
             type="button"
             onClick={() => handleCategoryPillClick('all')}
             aria-pressed={selectedCategoryFilter === 'all'}
-            className={`flex items-center gap-2.5 p-2.5 rounded-2xl border text-left transition-all duration-200 min-h-[58px] hover:-translate-y-0.5 ${
+            className={`inline-flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border text-left whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
               selectedCategoryFilter === 'all'
-                ? 'bg-[#0B6E68] border-[#0B6E68] text-white shadow-[0_8px_30px_rgb(11,110,104,0.20)]'
-                : 'bg-white/60 backdrop-blur-md border-white/80 text-[#0F172A] shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:bg-white/75 hover:border-[#0B6E68]/40 hover:shadow-[0_14px_36px_rgb(0,0,0,0.07)]'
+                ? 'bg-[#0B6E68] border-[#0B6E68] text-white shadow-[0_6px_20px_rgb(11,110,104,0.18)]'
+                : 'bg-white/75 backdrop-blur-md border-white/90 text-[#0F172A] shadow-[0_4px_16px_rgb(0,0,0,0.04)] hover:bg-white hover:border-[#0B6E68]/40'
             }`}
           >
             <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center font-display font-bold text-xs shrink-0 ${
+              className={`w-10 h-10 rounded-xl flex items-center justify-center font-display font-bold text-xs shrink-0 ${
                 selectedCategoryFilter === 'all'
-                  ? 'bg-white/15 text-white'
-                  : 'bg-white/80 text-[#0B6E68] border border-white/90'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#0B6E68]/10 text-[#0B6E68]'
               }`}
             >
               All
             </div>
-            <div className="min-w-0">
-              <span className="font-display text-xs font-semibold block truncate">
-                All Supplies
-              </span>
-              <span
-                className={`text-[10px] tabular-nums block ${
-                  selectedCategoryFilter === 'all'
-                    ? 'text-white/85'
-                    : 'text-[#64748B]'
-                }`}
-              >
-                {activeProducts.length} items
-              </span>
-            </div>
+            <span className="font-display text-xs sm:text-sm font-semibold whitespace-nowrap">
+              All Supplies
+            </span>
           </button>
 
           {activeCategories.map((cat) => {
             const isSelected = selectedCategoryFilter === cat.id;
-            const count = activeProducts.filter(
-              (p) => p.categoryId === cat.id && getTotalProductStock(p) >= 0
-            ).length;
             return (
               <button
                 key={cat.id}
                 type="button"
                 onClick={() => handleCategoryPillClick(cat.id)}
                 aria-pressed={isSelected}
-                className={`flex items-center gap-2.5 p-2.5 rounded-2xl border text-left transition-all duration-200 min-h-[58px] min-w-0 hover:-translate-y-0.5 ${
+                className={`inline-flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border text-left whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
                   isSelected
-                    ? 'bg-[#0B6E68] border-[#0B6E68] text-white shadow-[0_8px_30px_rgb(11,110,104,0.20)]'
-                    : 'bg-white/60 backdrop-blur-md border-white/80 text-[#0F172A] shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:bg-white/75 hover:border-[#0B6E68]/40 hover:shadow-[0_14px_36px_rgb(0,0,0,0.07)]'
+                    ? 'bg-[#0B6E68] border-[#0B6E68] text-white shadow-[0_6px_20px_rgb(11,110,104,0.18)]'
+                    : 'bg-white/75 backdrop-blur-md border-white/90 text-[#0F172A] shadow-[0_4px_16px_rgb(0,0,0,0.04)] hover:bg-white hover:border-[#0B6E68]/40'
                 }`}
               >
-                <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/80 border border-white/90 shrink-0">
+                <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/80 shrink-0">
                   <SafeImage
                     src={cat.imageUrl}
                     alt={cat.name}
@@ -361,109 +323,55 @@ export function HomePage({
                     fallbackLabel={cat.name}
                   />
                 </div>
-                <div className="min-w-0">
-                  <span className="font-display text-xs font-semibold block truncate">
-                    {cat.name}
-                  </span>
-                  <span
-                    className={`text-[10px] tabular-nums block ${
-                      isSelected ? 'text-white/85' : 'text-[#64748B]'
-                    }`}
-                  >
-                    {count} items
-                  </span>
-                </div>
+                <span className="font-display text-xs sm:text-sm font-semibold whitespace-nowrap">
+                  {cat.name}
+                </span>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* 4. Studio Picks & Offers + Filtered Catalog */}
-      <section
-        ref={catalogSectionRef}
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 overflow-x-hidden"
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5 sm:mb-6">
-          <div className="flex items-end justify-between gap-4">
-            <div className="min-w-0">
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A]">
-                {selectedCategoryFilter === 'all'
-                  ? 'Studio Picks & Offers'
-                  : activeCategories.find(
-                      (c) => c.id === selectedCategoryFilter
-                    )?.name || 'Category Supplies'}
-              </h2>
-              <p className="text-xs sm:text-sm text-[#475569] mt-1">
-                Fresh stock ready for dispatch across Dhaka and Bangladesh.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onShopNow(selectedCategoryFilter)}
-              className="lg:hidden text-sm font-semibold text-[#0B6E68] hover:text-[#E06D2B] transition-colors whitespace-nowrap shrink-0"
-            >
-              Open Shop
-            </button>
-          </div>
+      {/* 3. Studio Picks & Offers + Filtered Catalog */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 overflow-x-hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4 mb-4 sm:mb-5">
+          <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] whitespace-nowrap">
+            {selectedCategoryFilter === 'all'
+              ? 'Studio Picks & Offers'
+              : activeCategories.find(
+                  (c) => c.id === selectedCategoryFilter
+                )?.name || 'Category Supplies'}
+          </h2>
 
           <div
-            className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-xl w-full sm:w-auto lg:self-auto"
+            ref={tabBarRef}
+            onMouseDown={handleTabMouseDown}
+            onMouseMove={handleTabMouseMove}
+            onMouseUp={handleTabMouseUpOrLeave}
+            onMouseLeave={handleTabMouseUpOrLeave}
             role="tablist"
             aria-label="Product collections"
+            className="flex flex-nowrap items-center gap-2 w-full lg:w-auto overflow-x-auto no-scrollbar whitespace-nowrap scroll-smooth touch-pan-x select-none py-0.5 cursor-grab active:cursor-grabbing"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'featured'}
-              onClick={() => setActiveTab('featured')}
-              className={`px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
-                activeTab === 'featured'
-                  ? 'bg-[#0B6E68] text-white'
-                  : 'text-[#475569] hover:text-[#0B6E68]'
-              }`}
-            >
-              Featured Products
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'bestsellers'}
-              onClick={() => setActiveTab('bestsellers')}
-              className={`px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
-                activeTab === 'bestsellers'
-                  ? 'bg-[#0B6E68] text-white'
-                  : 'text-[#475569] hover:text-[#0B6E68]'
-              }`}
-            >
-              Best Sellers
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'deals'}
-              onClick={() => setActiveTab('deals')}
-              className={`px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
-                activeTab === 'deals'
-                  ? 'bg-[#E06D2B] text-white'
-                  : 'text-[#475569] hover:text-[#E06D2B]'
-              }`}
-            >
-              Special Deals
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'all'}
-              onClick={() => setActiveTab('all')}
-              className={`px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
-                activeTab === 'all'
-                  ? 'bg-[#0B6E68] text-white'
-                  : 'text-[#475569] hover:text-[#0B6E68]'
-              }`}
-            >
-              All Products
-            </button>
+            {collectionTabs.map((tab) => {
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => handleTabClick(tab.id)}
+                  className={`px-3.5 py-1.5 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#0F5156] border-[#0F5156] text-white shadow-xs'
+                      : 'bg-white/75 backdrop-blur-md border-white/90 text-[#475569] hover:text-[#0F5156] hover:bg-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -478,15 +386,82 @@ export function HomePage({
           ))}
         </div>
 
-        <div className="mt-8 text-center">
+        <div className="mt-7 sm:mt-8 text-center">
           <button
             type="button"
             onClick={() => onShopNow(selectedCategoryFilter)}
-            className="inline-flex items-center gap-2 px-6 py-3 bg-white/65 backdrop-blur-md border border-white/80 hover:border-[#0B6E68]/50 hover:bg-white/80 text-[#0F172A] font-semibold text-sm rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] transition-all duration-200 hover:-translate-y-0.5"
+            className="group inline-flex items-center gap-2 px-6 py-3 bg-[#FFFDF9]/90 backdrop-blur-md border border-[#0F5156]/25 hover:border-[#0F5156] hover:bg-[#0F5156] text-[#0F5156] hover:text-white font-semibold text-sm rounded-xl shadow-[0_6px_20px_rgb(15,81,86,0.08)] transition-all duration-200 hover:-translate-y-0.5 cursor-pointer whitespace-nowrap"
           >
-            <span>Browse All Products &amp; Filters</span>
-            <ArrowRight className="w-4 h-4 text-[#0B6E68]" />
+            <span>View All Supplies</span>
+            <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
           </button>
+        </div>
+      </section>
+
+      {/* 4. Compact 2x2 Trust & Guarantee Strip */}
+      <section
+        aria-label="Storefront guarantees"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
+      >
+        <div className="bg-[#FFFDF9]/90 backdrop-blur-md border border-[#0F5156]/12 rounded-2xl shadow-[0_8px_28px_rgb(15,81,86,0.05)] p-3.5 sm:p-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0F5156]/10 text-[#0F5156] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-xs sm:text-sm font-bold text-[#0F172A] leading-tight">
+                  100% Authentic Supplies
+                </p>
+                <p className="text-[11px] sm:text-xs text-[#475569] mt-0.5 leading-snug">
+                  Curated Art Materials
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0F5156]/10 text-[#0F5156] flex items-center justify-center shrink-0">
+                <Truck className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-xs sm:text-sm font-bold text-[#0F172A] leading-tight">
+                  Nationwide Fast Delivery
+                </p>
+                <p className="text-[11px] sm:text-xs text-[#475569] mt-0.5 leading-snug tabular-nums">
+                  Dhaka ৳{settings.deliveryChargeInsideDhaka ?? 80} &bull;
+                  Outside ৳{settings.deliveryChargeOutsideDhaka ?? 130}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0F5156]/10 text-[#0F5156] flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-xs sm:text-sm font-bold text-[#0F172A] leading-tight">
+                  Safe Payment Options
+                </p>
+                <p className="text-[11px] sm:text-xs text-[#475569] mt-0.5 leading-snug">
+                  COD &amp; Instant bKash
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0F5156]/10 text-[#0F5156] flex items-center justify-center shrink-0">
+                <PackageSearch className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-xs sm:text-sm font-bold text-[#0F172A] leading-tight">
+                  Live Order Tracking
+                </p>
+                <p className="text-[11px] sm:text-xs text-[#475569] mt-0.5 leading-snug">
+                  Real-time Status Updates
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </main>
